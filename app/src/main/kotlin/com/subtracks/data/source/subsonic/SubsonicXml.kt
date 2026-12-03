@@ -211,10 +211,7 @@ private class StructuredLyricsHandler : SubsonicResponseHandler() {
 
             "line" -> {
                 text.clear()
-                entry?.lines += LyricsLine(
-                    text = "",
-                    startMs = attributes.longAttr("start"),
-                )
+                entry?.let { it.lines += LyricsLine(text = "", startMs = attributes.longAttr("start")) }
             }
         }
     }
