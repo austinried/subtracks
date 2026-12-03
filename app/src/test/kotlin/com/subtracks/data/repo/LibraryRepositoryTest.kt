@@ -417,6 +417,92 @@ class LibraryRepositoryTest {
             }
         }
 
+    @Test
+    fun refreshingSongLyricsStoresTheStructuredEntry() =
+        runBlocking {
+            withSource { server ->
+                val sourceId = sourceRepository.activeSourceIdOnce()!!
+                server.enqueue(
+                    MockResponse().setBody(
+                        "<subsonic-response status=\"ok\"><lyricsList>" +
+                            "<structuredLyrics lang=\"xxx\" offset=\"100\" synced=\"true\">" +
+                            "<line start=\"0\">One</line><line start=\"2000\">Two</line>" +
+                            "</structuredLyrics></lyricsList></subsonic-response>",
+                    ),
+                )
+
+                assertTrue(repository.refreshSongLyrics(sourceId, "s1", "Artist", "Track").isSuccess)
+
+                val lyrics = repository.songLyrics(sourceId, "s1").first()!!
+                assertEquals(true, lyrics.synced)
+                assertEquals("xxx", lyrics.lang)
+                assertEquals(100L, lyrics.offsetMs)
+                assertEquals("[0:00.10]One\n[0:02.10]Two", lyrics.text)
+                val request = server.takeRequest()
+                assertEquals("/rest/getLyricsBySongId.view", request.requestUrl!!.encodedPath)
+                assertEquals("s1", request.requestUrl!!.queryParameter("id"))
+            }
+        }
+
+    @Test
+    fun cachedSongLyricsAreNeverReFetched() =
+        runBlocking {
+            withSource { server ->
+                val sourceId = sourceRepository.activeSourceIdOnce()!!
+                server.enqueue(
+                    MockResponse().setBody(
+                        "<subsonic-response status=\"ok\"><lyricsList>" +
+                            "<structuredLyrics synced=\"false\"><line>Plain</line></structuredLyrics>" +
+                            "</lyricsList></subsonic-response>",
+                    ),
+                )
+
+                assertTrue(repository.refreshSongLyrics(sourceId, "s1", "Artist", "Track").isSuccess)
+                assertTrue(repository.refreshSongLyrics(sourceId, "s1", "Artist", "Track").isSuccess)
+
+                assertEquals("Plain", repository.songLyrics(sourceId, "s1").first()?.text)
+                assertEquals(1, server.requestCount)
+            }
+        }
+
+    @Test
+    fun anEmptyLyricsRefreshStoresNothingAndKeepsAskingLater() =
+        runBlocking {
+            withSource { server ->
+                val sourceId = sourceRepository.activeSourceIdOnce()!!
+                server.enqueue(
+                    MockResponse().setBody(
+                        "<subsonic-response status=\"ok\"><lyricsList/></subsonic-response>",
+                    ),
+                )
+
+                assertTrue(repository.refreshSongLyrics(sourceId, "s1", "Artist", "Track").isSuccess)
+
+                assertNull(repository.songLyrics(sourceId, "s1").first())
+                server.enqueue(
+                    MockResponse().setBody(
+                        "<subsonic-response status=\"ok\"><lyricsList>" +
+                            "<structuredLyrics synced=\"false\"><line>Late</line></structuredLyrics>" +
+                            "</lyricsList></subsonic-response>",
+                    ),
+                )
+                assertTrue(repository.refreshSongLyrics(sourceId, "s1", "Artist", "Track").isSuccess)
+                assertEquals("Late", repository.songLyrics(sourceId, "s1").first()?.text)
+            }
+        }
+
+    @Test
+    fun aFailedLyricsRefreshReportsFailureWithoutStoring() =
+        runBlocking {
+            withSource { server ->
+                val sourceId = sourceRepository.activeSourceIdOnce()!!
+                server.enqueue(MockResponse().setResponseCode(500))
+
+                assertTrue(repository.refreshSongLyrics(sourceId, "s1", "Artist", "Track").isFailure)
+                assertNull(repository.songLyrics(sourceId, "s1").first())
+            }
+        }
+
     private suspend fun awaitRefreshes(
         presenter: RecordingPresenter,
         target: Int,

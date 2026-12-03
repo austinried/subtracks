@@ -95,7 +95,8 @@ class SubsonicSource(
         }
 
     // Servers without getLyricsBySongId reject the method itself, and the classic lookup is by
-    // artist/title, so any server error on the structured call is worth one fallback attempt.
+    // artist/title, so any server rejection on the structured call is worth one fallback attempt.
+    // Transport and HTTP failures (code -1) are rethrown so a downed server stays visible.
     override suspend fun songLyrics(
         songId: String,
         artist: String?,
@@ -108,6 +109,7 @@ class SubsonicSource(
                         SubsonicXml.structuredLyrics(input)
                     }
                 } catch (failure: SubsonicException) {
+                    if (failure.code < 0) throw failure
                     Log.w("lyrics", "getLyricsBySongId unavailable: ${failure.message}")
                     null
                 }
@@ -132,6 +134,7 @@ class SubsonicSource(
                     SubsonicXml.classicLyrics(input)
                 }
             } catch (failure: SubsonicException) {
+                if (failure.code < 0) throw failure
                 Log.w("lyrics", "getLyrics unavailable: ${failure.message}")
                 null
             }

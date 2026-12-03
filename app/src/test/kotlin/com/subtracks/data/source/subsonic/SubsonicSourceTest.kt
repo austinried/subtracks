@@ -173,6 +173,17 @@ class SubsonicSourceTest {
         }
 
     @Test
+    fun songLyricsPropagateTransportFailures() =
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(500))
+
+            val failure = runCatching { SubsonicSource(1, client()).songLyrics("s1", "Artist", "Title") }
+
+            assertTrue(failure.isFailure)
+            assertEquals(-1, (failure.exceptionOrNull() as SubsonicException).code)
+        }
+
+    @Test
     fun songLyricsAreNullWhenBothMethodsFail() =
         runBlocking {
             server.enqueue(MockResponse().setBody(failed(0, "Method not found")))
