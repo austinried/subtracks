@@ -2,6 +2,7 @@ package com.subtracks.data.source
 
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
+import com.subtracks.data.model.Lyrics
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.PlaylistSong
 import com.subtracks.data.model.Song
@@ -27,6 +28,12 @@ interface MusicSource {
     )
 
     suspend fun artistBiography(artistId: String): String? = null
+
+    suspend fun songLyrics(
+        songId: String,
+        artist: String?,
+        title: String,
+    ): Lyrics? = null
 
     fun artists(): Flow<List<Artist>>
 

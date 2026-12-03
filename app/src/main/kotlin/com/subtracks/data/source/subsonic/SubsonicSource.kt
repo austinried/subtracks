@@ -4,12 +4,14 @@ import com.subtracks.R
 import com.subtracks.UiMessage
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
+import com.subtracks.data.model.Lyrics
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.PlaylistSong
 import com.subtracks.data.model.Song
 import com.subtracks.data.source.DEFAULT_FETCH_CONCURRENCY
 import com.subtracks.data.source.MusicSource
 import com.subtracks.data.source.StarType
+import com.subtracks.log.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -91,6 +93,50 @@ class SubsonicSource(
                 SubsonicXml.artistBiography(input)
             }
         }
+
+    // Servers without getLyricsBySongId reject the method itself, and the classic lookup is by
+    // artist/title, so any server error on the structured call is worth one fallback attempt.
+    override suspend fun songLyrics(
+        songId: String,
+        artist: String?,
+        title: String,
+    ): Lyrics? {
+        val structured =
+            withContext(Dispatchers.IO) {
+                try {
+                    client.stream("getLyricsBySongId", mapOf("id" to songId), timeoutMs = LYRICS_TIMEOUT_MS) { input ->
+                        SubsonicXml.structuredLyrics(input)
+                    }
+                } catch (failure: SubsonicException) {
+                    Log.w("lyrics", "getLyricsBySongId unavailable: ${failure.message}")
+                    null
+                }
+            }
+        return structured.firstOrNull { it.synced }
+            ?: structured.firstOrNull()
+            ?: classicLyrics(artist, title)
+    }
+
+    private suspend fun classicLyrics(
+        artist: String?,
+        title: String,
+    ): Lyrics? {
+        if (artist.isNullOrBlank() || title.isBlank()) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                client.stream(
+                    "getLyrics",
+                    mapOf("artist" to artist, "title" to title),
+                    timeoutMs = LYRICS_TIMEOUT_MS,
+                ) { input ->
+                    SubsonicXml.classicLyrics(input)
+                }
+            } catch (failure: SubsonicException) {
+                Log.w("lyrics", "getLyrics unavailable: ${failure.message}")
+                null
+            }
+        }
+    }
 
     override fun artists(): Flow<List<Artist>> =
         entityBatches(
@@ -373,6 +419,7 @@ class SubsonicSource(
         const val MAX_PAGES = 20_000
         const val THUMBNAIL_SIZE = 384
         const val ARTIST_BIO_TIMEOUT_MS = 15_000L
+        const val LYRICS_TIMEOUT_MS = 15_000L
     }
 }
 

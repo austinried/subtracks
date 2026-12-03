@@ -5,6 +5,8 @@ import com.subtracks.UiMessage
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
 import com.subtracks.data.model.ArtistRef
+import com.subtracks.data.model.Lyrics
+import com.subtracks.data.model.LyricsLine
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.PlaylistSong
 import com.subtracks.data.model.Song
@@ -173,6 +175,112 @@ object SubsonicXml {
         val handler = ArtistBiographyHandler()
         parse(input, handler)
         return handler.biography
+    }
+
+    internal fun structuredLyrics(input: InputStream): List<Lyrics> {
+        val handler = StructuredLyricsHandler()
+        parse(input, handler)
+        return handler.lyrics
+    }
+
+    internal fun classicLyrics(input: InputStream): Lyrics? {
+        val handler = ClassicLyricsHandler()
+        parse(input, handler)
+        return handler.lyrics
+    }
+}
+
+private class StructuredLyricsHandler : SubsonicResponseHandler() {
+    private val lyrics = mutableListOf<Lyrics>()
+    private var entry: Entry? = null
+    private val text = StringBuilder()
+
+    override fun onElementStart(
+        name: String,
+        attributes: Attributes,
+        depth: Int,
+    ) {
+        when (name) {
+            "structuredLyrics" ->
+                entry =
+                    Entry(
+                        synced = attributes.getValue("synced").toBooleanStrictOrNull() ?: false,
+                        lang = attributes.getValue("lang")?.ifBlank { null },
+                        offset = attributes.longAttr("offset") ?: 0,
+                    )
+
+            "line" -> {
+                text.clear()
+                entry?.lines += LyricsLine(
+                    text = "",
+                    startMs = attributes.longAttr("start"),
+                )
+            }
+        }
+    }
+
+    override fun characters(
+        ch: CharArray,
+        start: Int,
+        length: Int,
+    ) {
+        if (entry != null) text.append(ch, start, length)
+    }
+
+    override fun onElementEnd(
+        name: String,
+        depth: Int,
+    ) {
+        val current = entry ?: return
+        if (name == "line") {
+            current.lines[current.lines.lastIndex] = current.lines.last().copy(text = text.toString().trim())
+            text.clear()
+        } else if (name == "structuredLyrics") {
+            if (current.lines.isNotEmpty()) lyrics += current.build()
+            entry = null
+            text.clear()
+        }
+    }
+
+    private class Entry(
+        val synced: Boolean,
+        val lang: String?,
+        val offset: Long,
+        val lines: MutableList<LyricsLine> = mutableListOf(),
+    ) {
+        fun build() = Lyrics(synced, lang, offset, lines.toList())
+    }
+}
+
+private class ClassicLyricsHandler : SubsonicResponseHandler() {
+    private val text = StringBuilder()
+
+    var lyrics: Lyrics? = null
+        private set
+
+    override fun characters(
+        ch: CharArray,
+        start: Int,
+        length: Int,
+    ) {
+        text.append(ch, start, length)
+    }
+
+    override fun onElementEnd(
+        name: String,
+        depth: Int,
+    ) {
+        if (name == "lyrics") {
+            val lines =
+                text
+                    .toString()
+                    .split('\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { LyricsLine(it) }
+            if (lines.isNotEmpty()) lyrics = Lyrics(synced = false, lang = null, lines = lines)
+            text.clear()
+        }
     }
 }
 

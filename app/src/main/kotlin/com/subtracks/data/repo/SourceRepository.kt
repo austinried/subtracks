@@ -6,6 +6,7 @@ import com.subtracks.UiMessage
 import com.subtracks.data.db.SubtracksDatabase
 import com.subtracks.data.download.ArtworkStore
 import com.subtracks.data.model.CoverArtRef
+import com.subtracks.data.model.Lyrics
 import com.subtracks.data.model.Source
 import com.subtracks.data.model.SubsonicConfig
 import com.subtracks.data.model.SubsonicSource
@@ -278,6 +279,19 @@ class SourceRepository(
         check(!_offline.value) { "Offline mode is on" }
         val config = db.sourcesDao().subsonicConfigOnce(sourceId) ?: error("No configured source")
         return config.toMusicSource(quality.value, prefs.syncConcurrency().first()).artistBiography(artistId)
+    }
+
+    suspend fun songLyrics(
+        sourceId: Long,
+        songId: String,
+        artist: String?,
+        title: String,
+    ): Lyrics? {
+        check(!_offline.value) { "Offline mode is on" }
+        val config = db.sourcesDao().subsonicConfigOnce(sourceId) ?: error("No configured source")
+        return config
+            .toMusicSource(quality.value, prefs.syncConcurrency().first())
+            .songLyrics(songId, artist, title)
     }
 
     private fun SubsonicConfig.toClient(): SubsonicClient =
