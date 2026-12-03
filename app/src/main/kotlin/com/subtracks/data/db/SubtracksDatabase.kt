@@ -27,8 +27,8 @@ import com.subtracks.data.model.QueueKindConverter
 import com.subtracks.data.model.Song
 import com.subtracks.data.model.SongArtistRef
 import com.subtracks.data.model.SongDownload
-import com.subtracks.data.model.SongLyrics
 import com.subtracks.data.model.SongGenre
+import com.subtracks.data.model.SongLyrics
 import com.subtracks.data.model.SongSearch
 import com.subtracks.data.model.Source
 import com.subtracks.data.model.StringListConverter

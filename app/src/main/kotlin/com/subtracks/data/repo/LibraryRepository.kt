@@ -17,9 +17,9 @@ import com.subtracks.data.model.Artist
 import com.subtracks.data.model.ArtistAlbums
 import com.subtracks.data.model.ArtistBio
 import com.subtracks.data.model.Disc
+import com.subtracks.data.model.LyricsCodec
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.PlaylistSongItem
-import com.subtracks.data.model.LyricsCodec
 import com.subtracks.data.model.QueueKind
 import com.subtracks.data.model.QueueOrigin
 import com.subtracks.data.model.Song
