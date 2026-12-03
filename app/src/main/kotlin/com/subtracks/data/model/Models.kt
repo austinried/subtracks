@@ -118,6 +118,27 @@ data class ArtistBio(
 )
 
 @Entity(
+    tableName = "song_lyrics",
+    primaryKeys = ["sourceId", "songId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = Source::class,
+            parentColumns = ["id"],
+            childColumns = ["sourceId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class SongLyrics(
+    val sourceId: Long,
+    val songId: String,
+    val synced: Boolean,
+    val lang: String?,
+    val offsetMs: Long = 0,
+    val text: String,
+)
+
+@Entity(
     tableName = "albums",
     primaryKeys = ["sourceId", "id"],
     foreignKeys = [
