@@ -314,8 +314,8 @@ class LibraryRepository(
         songId: String,
     ): Flow<SongLyrics?> = db.libraryDao().songLyrics(sourceId, songId)
 
-    // Same contract as refreshArtistBio: an empty or failed fetch keeps the cached value
-    // instead of erasing it, and only genuinely new content is written.
+    // Same contract as fetchArtistBio: cached lyrics are never re-fetched, an empty or failed
+    // fetch keeps whatever the cache holds, and only genuinely new content is written.
     suspend fun refreshSongLyrics(
         sourceId: Long,
         songId: String,
@@ -323,23 +323,24 @@ class LibraryRepository(
         title: String,
     ): Result<Unit> =
         try {
-            val fetched = sourceRepository.songLyrics(sourceId, songId, artist, title)
-            if (fetched != null) {
-                val item =
-                    SongLyrics(
-                        sourceId = sourceId,
-                        songId = songId,
-                        synced = fetched.synced,
-                        lang = fetched.lang,
-                        offsetMs = fetched.offsetMs,
-                        text = LyricsCodec.encode(fetched),
+            if (sourceRepository.offline.value || db.libraryDao().songLyricsOnce(sourceId, songId) != null) {
+                Result.success(Unit)
+            } else {
+                val fetched = sourceRepository.songLyrics(sourceId, songId, artist, title)
+                if (fetched != null) {
+                    db.libraryDao().upsertSongLyrics(
+                        SongLyrics(
+                            sourceId = sourceId,
+                            songId = songId,
+                            synced = fetched.synced,
+                            lang = fetched.lang,
+                            offsetMs = fetched.offsetMs,
+                            text = LyricsCodec.encode(fetched),
+                        ),
                     )
-                val current = db.libraryDao().songLyricsOnce(sourceId, songId)
-                if (current == null || current.text != item.text) {
-                    db.libraryDao().upsertSongLyrics(item)
                 }
+                Result.success(Unit)
             }
-            Result.success(Unit)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
