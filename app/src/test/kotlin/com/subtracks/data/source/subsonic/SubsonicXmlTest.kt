@@ -109,7 +109,14 @@ class SubsonicXmlTest {
             )
 
         assertEquals(1, lyrics.size)
-        assertEquals("Plain", lyrics.single().lines.single().text)
+        assertEquals(
+            "Plain",
+            lyrics
+                .single()
+                .lines
+                .single()
+                .text,
+        )
     }
 
     @Test

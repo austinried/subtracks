@@ -168,8 +168,11 @@ class SubsonicSourceTest {
 
             assertEquals(false, lyrics!!.synced)
             assertEquals(listOf("Plain one", "Plain two"), lyrics.lines.map { it.text })
-            assertEquals("Artist", server.takeRequest().requestUrl!!.queryParameter("artist"))
-            assertEquals("Title", server.takeRequest().requestUrl!!.queryParameter("title"))
+            val byId = server.takeRequest()
+            assertEquals("/rest/getLyricsBySongId.view", byId.requestUrl!!.encodedPath)
+            val classic = server.takeRequest()
+            assertEquals("Artist", classic.requestUrl!!.queryParameter("artist"))
+            assertEquals("Title", classic.requestUrl!!.queryParameter("title"))
         }
 
     @Test

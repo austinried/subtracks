@@ -524,7 +524,7 @@ class MigrationsTest {
                 Room
                     .databaseBuilder<SubtracksDatabase>(context, name)
                     .setDriver(driver)
-                    .addMigrations(MIGRATION_38_39, MIGRATION_39_40)
+                    .addMigrations(MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41)
                     .build()
             try {
                 val repository = QueueRepository(db)
@@ -586,7 +586,7 @@ class MigrationsTest {
                 Room
                     .databaseBuilder<SubtracksDatabase>(context, name)
                     .setDriver(driver)
-                    .addMigrations(MIGRATION_38_39, MIGRATION_39_40)
+                    .addMigrations(MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41)
                     .build()
             try {
                 val repository = QueueRepository(db)

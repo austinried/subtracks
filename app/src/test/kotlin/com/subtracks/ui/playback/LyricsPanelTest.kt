@@ -1,12 +1,13 @@
 package com.subtracks.ui.playback
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.subtracks.data.model.LyricsLine
 import com.subtracks.data.model.SongLyrics
@@ -34,6 +35,7 @@ class LyricsPanelTest {
                     title = "Del pantano",
                     artist = "Los Bombardos",
                     album = "Discografía de 1994",
+                    coverArtId = null,
                 ),
             isPlaying = true,
             durationMs = 200_000,
@@ -131,6 +133,9 @@ class LyricsPanelTest {
         render(lyrics = syncedLyrics, showLyrics = true, positionMs = 0)
         sought = -1L
 
+        composeRule
+            .onNodeWithTag(NOW_PLAYING_LYRICS_TAG)
+            .performScrollToNode(hasText("Tercera", substring = true))
         composeRule.onNodeWithText("Tercera", substring = true).performClick()
         composeRule.waitForIdle()
 

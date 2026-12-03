@@ -17,7 +17,12 @@ class SubsonicLyricsIntegrationTest(
     fun lyricsAreEitherAbsentOrWellFormed() =
         runBlocking {
             val source = TestServers.source(server)
-            val song = source.songs().toList().flatten().first()
+            val song =
+                source
+                    .songs()
+                    .toList()
+                    .flatten()
+                    .first()
 
             // The reference library carries no lyrics, so an empty result is expected, but the
             // contract (empty lyricsList or structured lines) has to hold on every server.
