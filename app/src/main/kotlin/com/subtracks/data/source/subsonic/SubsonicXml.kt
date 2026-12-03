@@ -191,9 +191,12 @@ object SubsonicXml {
 }
 
 private class StructuredLyricsHandler : SubsonicResponseHandler() {
-    private val lyrics = mutableListOf<Lyrics>()
+    private val collected = mutableListOf<Lyrics>()
     private var entry: Entry? = null
     private val text = StringBuilder()
+
+    val lyrics: List<Lyrics>
+        get() = collected
 
     override fun onElementStart(
         name: String,
@@ -201,13 +204,14 @@ private class StructuredLyricsHandler : SubsonicResponseHandler() {
         depth: Int,
     ) {
         when (name) {
-            "structuredLyrics" ->
+            "structuredLyrics" -> {
                 entry =
                     Entry(
                         synced = attributes.getValue("synced").toBooleanStrictOrNull() ?: false,
                         lang = attributes.getValue("lang")?.ifBlank { null },
                         offset = attributes.longAttr("offset") ?: 0,
                     )
+            }
 
             "line" -> {
                 text.clear()
@@ -233,7 +237,7 @@ private class StructuredLyricsHandler : SubsonicResponseHandler() {
             current.lines[current.lines.lastIndex] = current.lines.last().copy(text = text.toString().trim())
             text.clear()
         } else if (name == "structuredLyrics") {
-            if (current.lines.isNotEmpty()) lyrics += current.build()
+            if (current.lines.isNotEmpty()) collected += current.build()
             entry = null
             text.clear()
         }

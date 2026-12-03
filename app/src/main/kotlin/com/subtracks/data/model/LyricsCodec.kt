@@ -24,12 +24,19 @@ object LyricsCodec {
                         val match = timestamp.find(line) ?: return@map LyricsLine(line)
                         LyricsLine(
                             text = line.substring(match.value.length).trim(),
-                            startMs = (match.groupValues[1].toLong() * 60_000) +
-                                match.groupValues[2].padEnd(2, '0').take(2).toLong() * 1000 +
-                                match.groupValues[3].padEnd(2, '0').take(2).toLong() * 10,
+                            startMs =
+                                (match.groupValues[1].toLong() * 60_000) +
+                                    match.groupValues[2]
+                                        .padEnd(2, '0')
+                                        .take(2)
+                                        .toLong() * 1000 +
+                                    match.groupValues[3]
+                                        .padEnd(2, '0')
+                                        .take(2)
+                                        .toLong() * 10,
                         )
                     } else {
-                        LyricsLine(line)
+                        LyricsLine(line.trim())
                     }
                 }
         val nonEmpty = lines.filter { it.text.isNotEmpty() }

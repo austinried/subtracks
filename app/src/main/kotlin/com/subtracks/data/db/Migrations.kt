@@ -813,7 +813,7 @@ val MIGRATION_40_41 =
         override suspend fun migrate(connection: SQLiteConnection) {
             connection.execSQL(
                 "CREATE TABLE IF NOT EXISTS `song_lyrics` (`sourceId` INTEGER NOT NULL, `songId` TEXT NOT NULL, " +
-                    "`synced` INTEGER NOT NULL, `lang` TEXT, `offsetMs` INTEGER NOT NULL DEFAULT 0, `text` TEXT NOT NULL, " +
+                    "`synced` INTEGER NOT NULL, `lang` TEXT, `offsetMs` INTEGER NOT NULL, `text` TEXT NOT NULL, " +
                     "PRIMARY KEY(`sourceId`, `songId`), " +
                     "FOREIGN KEY(`sourceId`) REFERENCES `sources`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
             )

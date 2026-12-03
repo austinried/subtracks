@@ -114,8 +114,8 @@ class SubsonicSource(
                     null
                 }
             }
-        return structured.firstOrNull { it.synced }
-            ?: structured.firstOrNull()
+        return structured?.firstOrNull { it.synced }
+            ?: structured?.firstOrNull()
             ?: classicLyrics(artist, title)
     }
 
