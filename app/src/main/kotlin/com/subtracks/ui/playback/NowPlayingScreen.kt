@@ -460,6 +460,26 @@ fun NowPlayingScreen(
                                     )
                                 }
                             },
+                            actions = {
+                                if (lyrics != null) {
+                                    IconButton(
+                                        onClick = onToggleLyrics,
+                                        modifier = Modifier.testTag(NOW_PLAYING_LYRICS_TOGGLE_TAG),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lyrics,
+                                            contentDescription = stringResource(R.string.controls_lyrics),
+                                            tint =
+                                                if (showLyrics) {
+                                                    MaterialTheme.colorScheme.onBackground
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            modifier = Modifier.size(30.dp),
+                                        )
+                                    }
+                                }
+                            },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                         )
                     },
@@ -763,24 +783,6 @@ fun NowPlayingScreen(
                                     contentDescription = stringResource(R.string.controls_queue),
                                     modifier = Modifier.size(30.dp),
                                 )
-                            }
-                            if (lyrics != null) {
-                                IconButton(
-                                    onClick = onToggleLyrics,
-                                    modifier = Modifier.size(40.dp).testTag(NOW_PLAYING_LYRICS_TOGGLE_TAG),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lyrics,
-                                        contentDescription = stringResource(R.string.controls_lyrics),
-                                        tint =
-                                            if (showLyrics) {
-                                                MaterialTheme.colorScheme.onBackground
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        modifier = Modifier.size(30.dp),
-                                    )
-                                }
                             }
                             IconButton(onClick = onMore, modifier = Modifier.size(40.dp)) {
                                 Icon(
