@@ -559,10 +559,14 @@ fun NowPlayingScreen(
                                             ).clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = null,
-                                                enabled = lyrics != null,
-                                                onClickLabel = stringResource(R.string.controls_lyrics),
-                                            ) { onToggleLyrics() }
-                                            .testTag(NOW_PLAYING_COVER_TAG),
+                                                enabled = lyrics != null || onAlbumClick != null,
+                                                onClickLabel =
+                                                    stringResource(
+                                                        if (lyrics != null) R.string.controls_lyrics else R.string.open_album,
+                                                    ),
+                                            ) {
+                                                if (lyrics != null) onToggleLyrics() else onAlbumClick?.invoke()
+                                            }.testTag(NOW_PLAYING_COVER_TAG),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     strip.forEachIndexed { index, slot ->

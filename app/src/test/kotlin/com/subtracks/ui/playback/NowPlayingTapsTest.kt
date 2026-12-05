@@ -19,6 +19,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.subtracks.data.model.CoverArtRef
+import com.subtracks.data.model.SongLyrics
 import com.subtracks.playback.PlaybackState
 import com.subtracks.playback.QueueItem
 import com.subtracks.ui.theme.SubtracksTheme
@@ -60,6 +61,8 @@ class NowPlayingTapsTest {
         onSkipPrevious: () -> Unit = onPrevious,
         previousArt: NowPlayingArt? = null,
         nextArt: NowPlayingArt? = null,
+        lyrics: SongLyrics? = null,
+        onToggleLyrics: () -> Unit = {},
     ) {
         composeRule.setContent {
             SubtracksTheme {
@@ -78,6 +81,8 @@ class NowPlayingTapsTest {
                     onAlbumClick = onAlbumClick,
                     onArtistClick = onArtistClick,
                     onSeek = {},
+                    lyrics = lyrics,
+                    onToggleLyrics = onToggleLyrics,
                     previousArt = previousArt,
                     nextArt = nextArt,
                 )
@@ -101,6 +106,22 @@ class NowPlayingTapsTest {
         composeRule.onNodeWithTag(NOW_PLAYING_COVER_TAG).performClick()
 
         assertTrue("the cover art should open the album", opened)
+    }
+
+    @Test
+    fun tappingTheCoverArtTogglesTheLyrics() {
+        var toggled = false
+        var opened = false
+        render(
+            lyrics = SongLyrics(1, "s-eiirp", synced = false, lang = null, offsetMs = 0, text = "Line"),
+            onAlbumClick = { opened = true },
+            onToggleLyrics = { toggled = true },
+        )
+
+        composeRule.onNodeWithTag(NOW_PLAYING_COVER_TAG).performClick()
+
+        assertTrue("the cover art should open the lyrics", toggled)
+        assertTrue("the cover art should not open the album when the song has lyrics", !opened)
     }
 
     @Test
