@@ -64,7 +64,7 @@ class LyricsCodecTest {
     fun decodesTimestampsWithoutFractions() {
         val lyrics =
             LyricsCodec.decode(
-                SongLyrics(1, "s1", synced = true, lang = null, text = "[1:02]Alone"),
+                SongLyrics(1, "s1", synced = true, lang = null, offsetMs = 0, text = "[1:02]Alone"),
             )!!
 
         assertEquals(62_000L, lyrics.lines.single().startMs)
@@ -75,7 +75,7 @@ class LyricsCodecTest {
     fun keepsUnmarkedLinesWithinSyncedLyrics() {
         val lyrics =
             LyricsCodec.decode(
-                SongLyrics(1, "s1", synced = true, lang = null, text = "[0:01]First\nBridge"),
+                SongLyrics(1, "s1", synced = true, lang = null, offsetMs = 0, text = "[0:01]First\nBridge"),
             )!!
 
         assertNull(lyrics.lines[1].startMs)
@@ -84,7 +84,7 @@ class LyricsCodecTest {
 
     @Test
     fun dropsBlankLinesAndRejectsEmptyText() {
-        assertNull(LyricsCodec.decode(SongLyrics(1, "s1", synced = false, lang = null, text = "\n \n")))
+        assertNull(LyricsCodec.decode(SongLyrics(1, "s1", synced = false, lang = null, offsetMs = 0, text = "\n \n")))
     }
 
     @Test

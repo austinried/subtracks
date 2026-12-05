@@ -224,8 +224,6 @@ fun NowPlayingRoute(
         }
     var showLyrics by remember { mutableStateOf(false) }
     LaunchedEffect(songId) { showLyrics = false }
-    // Cached lyrics skip the fetch inside the repository, so this costs one request per song
-    // that has none and none at all once it is cached.
     LaunchedEffect(songId, song?.id, sourceId) {
         val current = song ?: return@LaunchedEffect
         val activeSourceId = sourceId ?: return@LaunchedEffect

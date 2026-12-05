@@ -437,8 +437,6 @@ class LibraryRepositoryTest {
                 assertEquals(true, lyrics.synced)
                 assertEquals("xxx", lyrics.lang)
                 assertEquals(100L, lyrics.offsetMs)
-                // LRC keeps the per-line times relative to the song; the offsetMs column
-                // carries the global shift.
                 assertEquals("[0:00.00]One\n[0:02.00]Two", lyrics.text)
                 val request = server.takeRequest()
                 assertEquals("/rest/getLyricsBySongId.view", request.requestUrl!!.encodedPath)
@@ -504,7 +502,6 @@ class LibraryRepositoryTest {
         runBlocking {
             withSource { server ->
                 val sourceId = sourceRepository.activeSourceIdOnce()!!
-                // The 500 rethrows from the structured call, so the classic fallback never runs.
                 server.enqueue(MockResponse().setResponseCode(500))
 
                 assertTrue(repository.refreshSongLyrics(sourceId, "s1", "Artist", "Track").isFailure)

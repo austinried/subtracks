@@ -134,7 +134,7 @@ data class SongLyrics(
     val songId: String,
     val synced: Boolean,
     val lang: String?,
-    val offsetMs: Long = 0,
+    val offsetMs: Long,
     val text: String,
 )
 

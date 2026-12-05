@@ -58,6 +58,7 @@ class LyricsPanelTest {
             songId = "s-lyrics",
             synced = false,
             lang = null,
+            offsetMs = 0,
             text = "Primera\nSegunda\nTercera",
         )
 

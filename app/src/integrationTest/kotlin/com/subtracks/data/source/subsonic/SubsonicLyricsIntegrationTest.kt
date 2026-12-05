@@ -24,8 +24,6 @@ class SubsonicLyricsIntegrationTest(
                     .flatten()
                     .first()
 
-            // The reference library carries no lyrics, so an empty result is expected, but the
-            // contract (empty lyricsList or structured lines) has to hold on every server.
             val lyrics = source.songLyrics(song.id, song.artist, song.title)
             lyrics?.let { assertTrue("$server returned lyrics with no lines", it.lines.isNotEmpty()) }
         }
