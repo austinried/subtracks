@@ -10,6 +10,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -28,6 +31,7 @@ class OkHttpDownloadEngine(
     http: OkHttpClient,
     private val downloadsDir: File,
     context: Context?,
+    private val networkAllowed: StateFlow<Boolean> = MutableStateFlow(true),
     private val availableBytes: (File) -> Long = { StatFs(it.absolutePath).availableBytes },
     private val retryDelayMs: (Int) -> Long = ::retryDelay,
 ) : DownloadEngine {
@@ -50,6 +54,14 @@ class OkHttpDownloadEngine(
         context
             ?.getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+
+    init {
+        scope.launch {
+            networkAllowed.collect { allowed ->
+                if (!allowed) transfers.values.forEach { it.call?.cancel() }
+            }
+        }
+    }
 
     override fun enqueue(request: EngineRequest): Long {
         val id = nextId.getAndDecrement()
@@ -76,37 +88,44 @@ class OkHttpDownloadEngine(
         dispatcher.close()
     }
 
+    /**
+     * Runs [transfer] to a terminal state. While the network is disallowed the transfer waits as
+     * Pending with its request intact, so it resumes from zero whichever source is active by then;
+     * those waits do not count as retries and do not hold the wake lock.
+     */
     private suspend fun run(transfer: Transfer) {
-        runCatching { wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS) }
-        try {
-            var attempt = 0
-            while (true) {
+        var attempt = 0
+        while (true) {
+            if (transfer.cancelled.get()) return
+            networkAllowed.first { it }
+            if (transfer.cancelled.get()) return
+            runCatching { wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS) }
+            try {
+                perform(transfer)
+                return
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: IOException) {
                 if (transfer.cancelled.get()) return
-                try {
-                    perform(transfer)
-                    return
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (failure: IOException) {
-                    if (transfer.cancelled.get()) return
-                    val mapped = failure as? TransferFailure ?: TransferFailure(failure.toDownloadError(), retryable = true)
-                    if (!mapped.retryable || attempt >= MAX_RETRIES) {
-                        fail(transfer, mapped.error)
-                        return
-                    }
-                    attempt++
-                    transfer.status = EngineStatus.Pending
-                    transfer.bytes.set(0)
-                    transfer.total.set(0)
-                    delay(retryDelayMs(attempt))
-                } catch (_: Exception) {
-                    if (!transfer.cancelled.get()) fail(transfer, DownloadError.Failed)
+                if (!networkAllowed.value) {
+                    transfer.reset()
+                    continue
+                }
+                val mapped = failure as? TransferFailure ?: TransferFailure(failure.toDownloadError(), retryable = true)
+                if (!mapped.retryable || attempt >= MAX_RETRIES) {
+                    fail(transfer, mapped.error)
                     return
                 }
+                attempt++
+                transfer.reset()
+                delay(retryDelayMs(attempt))
+            } catch (_: Exception) {
+                if (!transfer.cancelled.get()) fail(transfer, DownloadError.Failed)
+                return
+            } finally {
+                transfer.call = null
+                runCatching { wakeLock?.release() }
             }
-        } finally {
-            transfer.call = null
-            runCatching { wakeLock?.release() }
         }
     }
 
@@ -115,6 +134,7 @@ class OkHttpDownloadEngine(
         val call = http.newCall(request)
         transfer.call = call
         if (transfer.cancelled.get()) return
+        if (!networkAllowed.value) call.cancel()
         call.execute().use { response ->
             if (!response.isSuccessful) {
                 throw TransferFailure(response.toDownloadError(), response.code == 408 || response.code == 429 || response.code >= 500)
@@ -124,14 +144,14 @@ class OkHttpDownloadEngine(
             val parent = file.parentFile ?: downloadsDir
             val total = body.contentLength()
             transfer.total.set(total.coerceAtLeast(0))
-            if (total > 0 && availableBytes(parent) < total) {
-                throw TransferFailure(DownloadError.NoSpace)
-            }
             val output =
                 synchronized(transfer) {
                     if (transfer.cancelled.get()) return
                     if (!parent.exists() && !parent.mkdirs()) {
                         throw TransferFailure(DownloadError.StorageUnavailable)
+                    }
+                    if (total > 0 && availableBytes(parent) < total) {
+                        throw TransferFailure(DownloadError.NoSpace)
                     }
                     FileOutputStream(file, false)
                 }
@@ -200,6 +220,12 @@ class OkHttpDownloadEngine(
         val bytes = AtomicLong()
         val total = AtomicLong()
         val cancelled = AtomicBoolean()
+
+        fun reset() {
+            status = EngineStatus.Pending
+            bytes.set(0)
+            total.set(0)
+        }
     }
 
     private class TransferFailure(

@@ -89,6 +89,32 @@ class DownloadServiceLifecycleTest {
         }
 
     @Test
+    fun nothingIsShownOnceTheServiceIsStopping() =
+        test { lifecycle ->
+            host.rows = listOf(row("s1"))
+            android.start(lifecycle)
+            host.change(emptyList())
+            val shownAtStop = shown.size
+
+            host.change(listOf(row("s2")))
+
+            assertEquals(shownAtStop, shown.size)
+        }
+
+    @Test
+    fun nothingIsShownAfterATimeout() =
+        test { lifecycle ->
+            host.rows = listOf(row("s1"))
+            android.start(lifecycle)
+            lifecycle.timedOut()
+            val shownAtTimeout = shown.size
+
+            host.change(listOf(row("s1"), row("s2")))
+
+            assertEquals(shownAtTimeout, shown.size)
+        }
+
+    @Test
     fun destructionHoldsTransfers() =
         test { lifecycle ->
             host.rows = listOf(row("s1"))

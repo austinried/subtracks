@@ -54,8 +54,11 @@ import com.subtracks.ui.settings.SettingsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import okhttp3.OkHttpClient
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
@@ -116,7 +119,13 @@ fun appModule(
     single { QueueRepository(get()) }
     single { ArtworkStore(downloadsDir) }
     single<ArtworkFetcher> { OkHttpArtworkFetcher(get()) }
-    single<DownloadEngine> { OkHttpDownloadEngine(get(), downloadsDir, context.applicationContext) }
+    single(named("downloadsAllowed")) {
+        downloadsAllowed(context.applicationContext, get<UserPreferences>().downloadOverMetered())
+            .stateIn(get(named("io")), SharingStarted.Eagerly, false)
+    }
+    single<DownloadEngine> {
+        OkHttpDownloadEngine(get(), downloadsDir, context.applicationContext, networkAllowed = get(named("downloadsAllowed")))
+    }
     single<LegacyDownloadRemover> { PlatformDownloadRemover(context.applicationContext) }
     single {
         DownloadRepository(
@@ -129,7 +138,7 @@ fun appModule(
             queueRepository = get(),
             legacyDownloads = get(),
             requestService = { DownloadService.start(context.applicationContext) },
-            networkAllowed = downloadsAllowed(context.applicationContext, get<UserPreferences>().downloadOverMetered()),
+            networkAllowed = get<StateFlow<Boolean>>(named("downloadsAllowed")),
             showMessage = toast,
             dispatcher = Dispatchers.IO,
             scope = get(named("io")),

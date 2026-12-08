@@ -200,9 +200,14 @@ class DownloadRepository(
         }
         scope.launch {
             ready.await()
+            var switched = false
             while (true) {
                 try {
-                    sourceRepository.activeSourceId().distinctUntilChanged().collect { reconcile() }
+                    sourceRepository.activeSourceId().distinctUntilChanged().collect {
+                        if (switched) resume()
+                        switched = true
+                        reconcile()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (failure: Exception) {
@@ -213,22 +218,17 @@ class DownloadRepository(
         }
         scope.launch {
             ready.await()
-            var previous: Boolean? = null
             while (true) {
                 try {
                     networkAllowed.distinctUntilChanged().collect { allowed ->
                         networkAllowedNow = allowed
-                        if (previous != null && previous != allowed) {
-                            if (allowed) reconcile() else requeueActive()
-                        }
-                        previous = allowed
+                        if (allowed) reconcile()
                     }
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
                 } catch (failure: Exception) {
                     Log.w("download", "network policy observation failed; retrying", failure)
-                    previous = null
                     delay(POLL_MS)
                 }
             }

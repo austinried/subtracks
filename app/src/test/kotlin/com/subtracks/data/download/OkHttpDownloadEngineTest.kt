@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.subtracks.awaitUntil
 import com.subtracks.data.model.DownloadError
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -189,14 +190,87 @@ class OkHttpDownloadEngineTest {
         assertEquals("audio-bytes", root.resolve("1/s1").readText())
     }
 
+    @Test
+    fun aTransferMakesNoAttemptUntilTheNetworkIsAllowed() {
+        server.enqueue(MockResponse().setBody("audio"))
+        val allowed = MutableStateFlow(false)
+        val attempts = AtomicInteger()
+        engine.close()
+        engine =
+            engine(
+                http =
+                    OkHttpClient
+                        .Builder()
+                        .addInterceptor { chain ->
+                            attempts.incrementAndGet()
+                            chain.proceed(chain.request())
+                        }.build(),
+                networkAllowed = allowed,
+            )
+
+        val id = enqueue("1/s1")
+        Thread.sleep(300)
+
+        assertEquals(0, attempts.get())
+        assertEquals(EngineStatus.Pending, engine.download(id)?.status)
+        allowed.value = true
+        await { engine.download(id)?.status == EngineStatus.Completed }
+        assertEquals(1, attempts.get())
+    }
+
+    @Test
+    fun networkLossesPauseATransferWithoutUsingItsRetries() {
+        repeat(PAUSES) { server.enqueue(MockResponse().setBody("audio-bytes").throttleBody(2, 200, TimeUnit.MILLISECONDS)) }
+        server.enqueue(MockResponse().setBody("audio-bytes"))
+        val allowed = MutableStateFlow(true)
+        engine.close()
+        engine = engine(networkAllowed = allowed)
+
+        val id = enqueue("1/s1")
+        repeat(PAUSES) {
+            await { (engine.download(id)?.bytes ?: 0) > 0 }
+            allowed.value = false
+            await { engine.download(id)?.status == EngineStatus.Pending }
+            assertNull(engine.download(id)?.error)
+            allowed.value = true
+        }
+
+        await { engine.download(id)?.status.let { it == EngineStatus.Completed || it == EngineStatus.Failed } }
+        assertEquals(EngineStatus.Completed, engine.download(id)?.status)
+        assertEquals(PAUSES + 1, server.requestCount)
+        assertEquals("audio-bytes", root.resolve("1/s1").readText())
+    }
+
+    @Test
+    fun aMissingDirectoryIsCreatedBeforeFreeSpaceIsChecked() {
+        server.enqueue(MockResponse().setBody("audio"))
+        engine.close()
+        engine =
+            engine(availableBytes = { dir ->
+                require(dir.exists())
+                Long.MAX_VALUE
+            })
+
+        val id = enqueue("9/s1")
+
+        await { engine.download(id)?.status.let { it == EngineStatus.Completed || it == EngineStatus.Failed } }
+        assertEquals(EngineStatus.Completed, engine.download(id)?.status)
+    }
+
+    private companion object {
+        const val PAUSES = 3
+    }
+
     private fun engine(
         availableBytes: (File) -> Long = { Long.MAX_VALUE },
         http: OkHttpClient = OkHttpClient(),
+        networkAllowed: MutableStateFlow<Boolean> = MutableStateFlow(true),
     ): OkHttpDownloadEngine =
         OkHttpDownloadEngine(
             http,
             root,
             context,
+            networkAllowed = networkAllowed,
             availableBytes = availableBytes,
             retryDelayMs = { 0 },
         )

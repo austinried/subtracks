@@ -1575,21 +1575,44 @@ class DownloadRepositoryTest {
         }
 
     @Test
-    fun aNetworkThatBecomesDisallowedRequeuesRunningDownloads() =
+    fun aNetworkLossLeavesASwitchedAwaySourcesTransferWithTheEngine() =
         runTest {
             seedLibrary()
+            seedOtherSource()
             repository.start()
             runBlocking { repository.download(1, "s1") }
             val id = engine.requests.single().first
             engine.running(id, bytes = 40, total = 100)
             await { row(1, "s1")?.status == DownloadStatus.Running }
-            writeFile(1, "s1", "half")
+            runBlocking { sources.selectSource(2) }
 
             networkAllowed.value = false
+            Thread.sleep(1_200)
+            networkAllowed.value = true
+            Thread.sleep(1_200)
 
-            await { row(1, "s1")?.status == DownloadStatus.Queued && row(1, "s1")?.engineId == null }
-            assertTrue(engine.cancelled.contains(id))
-            assertFalse(file(1, "s1").exists())
+            assertFalse(engine.cancelled.contains(id))
+            assertEquals(id, row(1, "s1")?.engineId)
+            assertEquals(1, engine.requests.size)
+        }
+
+    @Test
+    fun switchingToASourceWithQueuedDownloadsStartsTheService() =
+        runTest {
+            seedLibrary()
+            seedOtherSource()
+            runBlocking {
+                sources.selectSource(2)
+                db.downloadDao().upsert(SongDownload(1, "s1", DownloadStatus.Queued))
+            }
+            repository.start(recoverInterrupted = true)
+            Thread.sleep(500)
+
+            runBlocking { sources.selectSource(1) }
+
+            await { engine.requests.size == 1 }
+            assertEquals(1, serviceRequests)
+            assertEquals("s1", requestedSongIds().single())
         }
 
     @Test
@@ -1718,6 +1741,13 @@ class DownloadRepositoryTest {
     }
 
     private fun requestedSongIds(): List<String> = engine.requests.map { it.second.path.substringAfterLast('/') }
+
+    private fun seedOtherSource() {
+        runBlocking {
+            db.sourcesDao().upsertSource(Source(2, "other", "http://other/", isActive = false, createdAt = 1))
+            db.sourcesDao().upsertSubsonicSource(SubsonicSource(2, "user", "pass"))
+        }
+    }
 
     private fun seedSongs(tracks: IntRange) {
         runBlocking {

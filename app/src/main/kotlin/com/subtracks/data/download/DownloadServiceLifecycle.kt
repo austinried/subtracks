@@ -62,6 +62,7 @@ class DownloadServiceLifecycle(
                                 show(rows)
                             } else if (stop(id)) {
                                 host.serviceStopped()
+                                collector?.cancel()
                             }
                         }
                 }
@@ -69,6 +70,7 @@ class DownloadServiceLifecycle(
     }
 
     fun timedOut() {
+        collector?.cancel()
         host.serviceStopped()
         host.requeueActiveTransfers()
     }

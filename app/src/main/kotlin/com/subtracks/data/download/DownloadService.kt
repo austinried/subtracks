@@ -67,6 +67,7 @@ class DownloadService :
         lifecycle.destroyed()
         stopForeground(STOP_FOREGROUND_REMOVE)
         scope.cancel()
+        NotificationManagerCompat.from(this).cancel(ID)
         super.onDestroy()
     }
 
