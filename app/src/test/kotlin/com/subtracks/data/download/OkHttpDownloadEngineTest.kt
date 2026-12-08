@@ -21,8 +21,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -242,6 +244,81 @@ class OkHttpDownloadEngineTest {
     }
 
     @Test
+    fun aDisallowedNetworkPausesEveryRunningTransferAtOnce() {
+        repeat(MAX_PARALLEL) { server.enqueue(MockResponse().setBody("audio-bytes").throttleBody(1, 500, TimeUnit.MILLISECONDS)) }
+        val allowed = MutableStateFlow(true)
+        engine.close()
+        engine = engine(networkAllowed = allowed)
+
+        val ids = (1..MAX_PARALLEL).map { enqueue("1/s$it") }
+        await { ids.all { (engine.download(it)?.bytes ?: 0) > 0 } }
+        allowed.value = false
+        Thread.sleep(1_000)
+
+        assertEquals(List(MAX_PARALLEL) { EngineStatus.Pending }, ids.map { engine.download(it)?.status })
+    }
+
+    @Test
+    fun aSocketErrorThatBeatsTheConnectivityCallbackIsAWaitNotARetry() {
+        val allowed = MutableStateFlow(true)
+        val blips = AtomicInteger()
+        server.enqueue(MockResponse().setBody("audio"))
+        engine.close()
+        engine =
+            engine(
+                http =
+                    OkHttpClient
+                        .Builder()
+                        .addInterceptor { chain ->
+                            if (blips.getAndIncrement() < PAUSES) {
+                                thread(isDaemon = true) {
+                                    Thread.sleep(50)
+                                    allowed.value = false
+                                    Thread.sleep(300)
+                                    allowed.value = true
+                                }
+                                throw IOException("connection reset")
+                            }
+                            chain.proceed(chain.request())
+                        }.build(),
+                networkAllowed = allowed,
+                retryDelayMs = { 200 },
+            )
+
+        val id = enqueue("1/s1")
+
+        await { engine.download(id)?.status.let { it == EngineStatus.Completed || it == EngineStatus.Failed } }
+        assertEquals(EngineStatus.Completed, engine.download(id)?.status)
+        assertEquals(PAUSES + 1, blips.get())
+    }
+
+    @Test
+    fun concurrentTransfersIntoANewDirectoryAllSucceed() {
+        val arrived = CyclicBarrier(MAX_PARALLEL)
+        server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setBody("audio")
+            }
+        engine.close()
+        engine =
+            engine(
+                http =
+                    OkHttpClient
+                        .Builder()
+                        .addNetworkInterceptor { chain ->
+                            val response = chain.proceed(chain.request())
+                            arrived.await(5, TimeUnit.SECONDS)
+                            response
+                        }.build(),
+            )
+
+        val ids = (1..MAX_PARALLEL).map { enqueue("7/s$it") }
+
+        await { ids.all { engine.download(it)?.status.let { s -> s == EngineStatus.Completed || s == EngineStatus.Failed } } }
+        assertEquals(List(MAX_PARALLEL) { EngineStatus.Completed }, ids.map { engine.download(it)?.status })
+    }
+
+    @Test
     fun aMissingDirectoryIsCreatedBeforeFreeSpaceIsChecked() {
         server.enqueue(MockResponse().setBody("audio"))
         engine.close()
@@ -259,12 +336,14 @@ class OkHttpDownloadEngineTest {
 
     private companion object {
         const val PAUSES = 3
+        const val MAX_PARALLEL = 3
     }
 
     private fun engine(
         availableBytes: (File) -> Long = { Long.MAX_VALUE },
         http: OkHttpClient = OkHttpClient(),
         networkAllowed: MutableStateFlow<Boolean> = MutableStateFlow(true),
+        retryDelayMs: (Int) -> Long = { 0 },
     ): OkHttpDownloadEngine =
         OkHttpDownloadEngine(
             http,
@@ -272,7 +351,7 @@ class OkHttpDownloadEngineTest {
             context,
             networkAllowed = networkAllowed,
             availableBytes = availableBytes,
-            retryDelayMs = { 0 },
+            retryDelayMs = retryDelayMs,
         )
 
     private fun enqueue(path: String): Long = engine.enqueue(EngineRequest(server.url("/track").toString(), path, "Song"))

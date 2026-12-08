@@ -6,6 +6,7 @@ import android.os.StatFs
 import com.subtracks.data.model.DownloadError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -55,10 +56,15 @@ class OkHttpDownloadEngine(
             ?.getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
 
+    private val networkClosures = AtomicLong()
+
     init {
-        scope.launch {
+        scope.launch(Dispatchers.Default) {
             networkAllowed.collect { allowed ->
-                if (!allowed) transfers.values.forEach { it.call?.cancel() }
+                if (!allowed) {
+                    networkClosures.incrementAndGet()
+                    transfers.values.forEach { it.call?.cancel() }
+                }
             }
         }
     }
@@ -91,7 +97,9 @@ class OkHttpDownloadEngine(
     /**
      * Runs [transfer] to a terminal state. While the network is disallowed the transfer waits as
      * Pending with its request intact, so it resumes from zero whichever source is active by then;
-     * those waits do not count as retries and do not hold the wake lock.
+     * those waits do not count as retries and do not hold the wake lock. A failure is a wait rather
+     * than a retry when the network closed during the attempt or its backoff, since the socket error
+     * can arrive before the connectivity callback does.
      */
     private suspend fun run(transfer: Transfer) {
         var attempt = 0
@@ -99,6 +107,7 @@ class OkHttpDownloadEngine(
             if (transfer.cancelled.get()) return
             networkAllowed.first { it }
             if (transfer.cancelled.get()) return
+            val closures = networkClosures.get()
             runCatching { wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS) }
             try {
                 perform(transfer)
@@ -107,18 +116,18 @@ class OkHttpDownloadEngine(
                 throw cancellation
             } catch (failure: IOException) {
                 if (transfer.cancelled.get()) return
-                if (!networkAllowed.value) {
-                    transfer.reset()
-                    continue
-                }
                 val mapped = failure as? TransferFailure ?: TransferFailure(failure.toDownloadError(), retryable = true)
-                if (!mapped.retryable || attempt >= MAX_RETRIES) {
+                if (!mapped.retryable) {
                     fail(transfer, mapped.error)
                     return
                 }
-                attempt++
                 transfer.reset()
-                delay(retryDelayMs(attempt))
+                if (networkClosures.get() == closures) delay(retryDelayMs(attempt + 1))
+                if (networkClosures.get() != closures) continue
+                if (++attempt > MAX_RETRIES) {
+                    fail(transfer, mapped.error)
+                    return
+                }
             } catch (_: Exception) {
                 if (!transfer.cancelled.get()) fail(transfer, DownloadError.Failed)
                 return
@@ -147,9 +156,8 @@ class OkHttpDownloadEngine(
             val output =
                 synchronized(transfer) {
                     if (transfer.cancelled.get()) return
-                    if (!parent.exists() && !parent.mkdirs()) {
-                        throw TransferFailure(DownloadError.StorageUnavailable)
-                    }
+                    parent.mkdirs()
+                    if (!parent.isDirectory) throw TransferFailure(DownloadError.StorageUnavailable)
                     if (total > 0 && availableBytes(parent) < total) {
                         throw TransferFailure(DownloadError.NoSpace)
                     }

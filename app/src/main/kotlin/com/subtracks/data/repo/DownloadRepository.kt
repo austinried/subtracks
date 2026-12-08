@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -77,7 +78,7 @@ class DownloadRepository(
     private val queueRepository: QueueRepository,
     private val legacyDownloads: LegacyDownloadRemover = LegacyDownloadRemover {},
     private val requestService: () -> Unit = {},
-    private val networkAllowed: Flow<Boolean> = flowOf(true),
+    private val networkAllowed: StateFlow<Boolean> = MutableStateFlow(true),
     private val showMessage: (UiMessage) -> Unit = {},
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
@@ -89,9 +90,6 @@ class DownloadRepository(
 
     @Volatile
     private var started = false
-
-    @Volatile
-    private var networkAllowedNow = true
 
     @Volatile
     private var serviceRunning = false
@@ -124,15 +122,6 @@ class DownloadRepository(
                     }
                 }
             }
-            networkAllowedNow =
-                try {
-                    networkAllowed.first()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (failure: Exception) {
-                    Log.w("download", "network policy unavailable; allowing transfers", failure)
-                    true
-                }
             ready.complete(Unit)
         }
         scope.launch {
@@ -220,11 +209,7 @@ class DownloadRepository(
             ready.await()
             while (true) {
                 try {
-                    networkAllowed.distinctUntilChanged().collect { allowed ->
-                        networkAllowedNow = allowed
-                        if (allowed) reconcile()
-                    }
-                    return@launch
+                    networkAllowed.filter { it }.collect { reconcile() }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (failure: Exception) {
@@ -417,7 +402,7 @@ class DownloadRepository(
     }
 
     private suspend fun promote(): List<SongDownload> {
-        if (!networkAllowedNow || !serviceRunning) return emptyList()
+        if (!networkAllowed.value || !serviceRunning) return emptyList()
         val sourceId = sourceRepository.activeSourceIdOnce() ?: return emptyList()
         val rows = db.downloadDao().all().filter { it.sourceId == sourceId }
         val free = IN_FLIGHT_LIMIT - rows.count { it.status.isActive && it.engineId != null }
@@ -1023,7 +1008,7 @@ class DownloadRepository(
                                 // active source's waiting rows, which promote hands over. An inactive
                                 // source's waiting rows never move, and ticking for them would keep this
                                 // loop and its per-second queries alive for the life of the process.
-                                val promotable = networkAllowedNow && serviceRunning
+                                val promotable = networkAllowed.value && serviceRunning
                                 if (active.none { it.engineId != null || (promotable && it.sourceId == sourceId) }) return@launch
                                 reconcileRows(active)
                                 promote()
