@@ -22,7 +22,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 class OkHttpDownloadEngine(
@@ -47,7 +46,6 @@ class OkHttpDownloadEngine(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val transfers = ConcurrentHashMap<Long, Transfer>()
     private val nextId = AtomicLong(-1)
-    private val activeTransfers = AtomicInteger()
     private val wakeLock =
         context
             ?.getSystemService(PowerManager::class.java)
@@ -79,7 +77,7 @@ class OkHttpDownloadEngine(
     }
 
     private suspend fun run(transfer: Transfer) {
-        acquireWakeLock()
+        runCatching { wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS) }
         try {
             var attempt = 0
             while (true) {
@@ -89,20 +87,11 @@ class OkHttpDownloadEngine(
                     return
                 } catch (cancellation: CancellationException) {
                     throw cancellation
-                } catch (failure: TransferFailure) {
-                    if (!failure.retryable || attempt >= MAX_RETRIES) {
-                        fail(transfer, failure.error)
-                        return
-                    }
-                    attempt++
-                    transfer.status = EngineStatus.Pending
-                    transfer.bytes.set(0)
-                    transfer.total.set(0)
-                    delay(retryDelayMs(attempt))
                 } catch (failure: IOException) {
                     if (transfer.cancelled.get()) return
-                    if (attempt >= MAX_RETRIES) {
-                        fail(transfer, failure.toDownloadError())
+                    val mapped = failure as? TransferFailure ?: TransferFailure(failure.toDownloadError(), retryable = true)
+                    if (!mapped.retryable || attempt >= MAX_RETRIES) {
+                        fail(transfer, mapped.error)
                         return
                     }
                     attempt++
@@ -117,7 +106,7 @@ class OkHttpDownloadEngine(
             }
         } finally {
             transfer.call = null
-            releaseWakeLock()
+            runCatching { wakeLock?.release() }
         }
     }
 
@@ -171,7 +160,6 @@ class OkHttpDownloadEngine(
                 }
             }
             if (written == 0L) throw TransferFailure(DownloadError.ServerError)
-            transfer.bytes.set(written)
             if (transfer.total.get() == 0L) transfer.total.set(written)
             if (!transfer.cancelled.get()) transfer.status = EngineStatus.Completed
         }
@@ -184,18 +172,6 @@ class OkHttpDownloadEngine(
         if (transfers[transfer.id] !== transfer || transfer.cancelled.get()) return
         transfer.error = error
         transfer.status = EngineStatus.Failed
-    }
-
-    private fun acquireWakeLock() {
-        if (activeTransfers.incrementAndGet() == 1) {
-            runCatching { wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS) }
-        }
-    }
-
-    private fun releaseWakeLock() {
-        if (activeTransfers.decrementAndGet() == 0) {
-            runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
-        }
     }
 
     private fun Transfer.file(): File = downloadsDir.resolve(request.path)

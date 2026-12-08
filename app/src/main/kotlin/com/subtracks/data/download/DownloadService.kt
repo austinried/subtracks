@@ -36,6 +36,7 @@ class DownloadService :
     private val repository: DownloadRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var collector: Job? = null
+    private var lastStartId = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -47,6 +48,7 @@ class DownloadService :
         flags: Int,
         startId: Int,
     ): Int {
+        lastStartId = startId
         if (collector?.isActive != true) {
             startForeground(initialNotification())
             repository.serviceStarted()
@@ -68,8 +70,7 @@ class DownloadService :
                             repository.activeDownloads().collect { rows ->
                                 val content = downloadNotification(resources, rows)
                                 if (content == null) {
-                                    stopForeground(STOP_FOREGROUND_REMOVE)
-                                    stopSelf()
+                                    if (stopSelfResult(lastStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
                                 } else {
                                     notify(content)
                                 }

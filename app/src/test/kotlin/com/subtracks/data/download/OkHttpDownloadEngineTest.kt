@@ -176,9 +176,25 @@ class OkHttpDownloadEngineTest {
         assertEquals(DownloadError.Failed, engine.download(id)?.error)
     }
 
-    private fun engine(availableBytes: (File) -> Long = { Long.MAX_VALUE }): OkHttpDownloadEngine =
+    @Test
+    fun aSlowTransferOutlastsTheBaseClientCallTimeout() {
+        server.enqueue(MockResponse().setBody("audio-bytes").throttleBody(3, 300, TimeUnit.MILLISECONDS))
+        engine.close()
+        engine = engine(http = OkHttpClient.Builder().callTimeout(300, TimeUnit.MILLISECONDS).build())
+
+        val id = enqueue("1/s1")
+
+        await { engine.download(id)?.status.let { it == EngineStatus.Completed || it == EngineStatus.Failed } }
+        assertEquals(EngineStatus.Completed, engine.download(id)?.status)
+        assertEquals("audio-bytes", root.resolve("1/s1").readText())
+    }
+
+    private fun engine(
+        availableBytes: (File) -> Long = { Long.MAX_VALUE },
+        http: OkHttpClient = OkHttpClient(),
+    ): OkHttpDownloadEngine =
         OkHttpDownloadEngine(
-            OkHttpClient(),
+            http,
             root,
             context,
             availableBytes = availableBytes,

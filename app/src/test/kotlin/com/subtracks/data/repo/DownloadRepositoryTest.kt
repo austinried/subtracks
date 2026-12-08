@@ -223,6 +223,25 @@ class DownloadRepositoryTest {
         }
 
     @Test
+    fun aFileLostAfterCompletingInThisProcessIsReportedMissing() =
+        runTest {
+            seedLibrary()
+            repository.start()
+            runBlocking { repository.download(1, "s1") }
+            val id = engine.requests.single().first
+            engine.complete(id, total = 100)
+            writeFile(1, "s1", "audio")
+            runBlocking { repository.reconcile() }
+            await { row(1, "s1")?.status == DownloadStatus.Completed }
+
+            file(1, "s1").delete()
+            runBlocking { repository.reconcile() }
+
+            assertEquals(DownloadStatus.Failed, row(1, "s1")?.status)
+            assertEquals(DownloadError.FileMissing, row(1, "s1")?.error)
+        }
+
+    @Test
     fun aPartialFileIsNotTreatedAsPlayableWhileTheDownloadRuns() =
         runTest {
             seedLibrary()
@@ -1590,12 +1609,13 @@ class DownloadRepositoryTest {
 
             runBlocking { repository.resume() }
             repository.serviceStarted()
+            runBlocking { repository.reconcile() }
 
             await { engine.requests.size == 2 }
         }
 
     @Test
-    fun aRejectedServiceStartDoesNotQueueTheDownload() =
+    fun aRejectedServiceStartLeavesTheDownloadQueuedWithoutStartingIt() =
         runTest {
             seedLibrary()
             allowService = false
@@ -1603,7 +1623,8 @@ class DownloadRepositoryTest {
             runBlocking { repository.download(1, "s1") }
 
             assertEquals(1, serviceRequests)
-            assertNull(row(1, "s1"))
+            assertEquals(DownloadStatus.Queued, row(1, "s1")?.status)
+            assertNull(row(1, "s1")?.engineId)
             assertTrue(engine.requests.isEmpty())
         }
 

@@ -58,9 +58,15 @@ fun networkMode(context: Context): Flow<NetworkMode> {
 fun downloadsAllowed(
     context: Context,
     allowMetered: Flow<Boolean>,
+): Flow<Boolean> = downloadsAllowed(networkMode(context), networkAvailable(context), allowMetered)
+
+internal fun downloadsAllowed(
+    mode: Flow<NetworkMode>,
+    available: Flow<Boolean>,
+    allowMetered: Flow<Boolean>,
 ): Flow<Boolean> =
-    combine(networkMode(context), allowMetered) { mode, allowed ->
-        mode != NetworkMode.Mobile || allowed
+    combine(mode, available, allowMetered) { current, online, allowed ->
+        online && (current != NetworkMode.Mobile || allowed)
     }.distinctUntilChanged()
 
 fun networkAvailable(context: Context): Flow<Boolean> {

@@ -337,32 +337,29 @@ class DownloadRepository(
 
     private suspend fun recoverColdStart() =
         mutex.withLock {
-            val active = db.downloadDao().all().filter { it.status.isActive }
-            val legacyIds = active.mapNotNull { it.engineId?.takeIf { id -> id > 0 } }
-            val engineIds = active.mapNotNull { it.engineId?.takeIf { id -> id < 0 } }
+            val legacyIds = requeueActiveLocked { it < 0 }
             runCatching { legacyDownloads.remove(legacyIds) }
                 .onFailure { Log.w("download", "legacy download cancellation failed", it) }
-            if (engineIds.isNotEmpty()) engine.cancel(engineIds)
-            active.forEach { row ->
-                file(row.sourceId, row.songId).delete()
-                db.downloadDao().upsert(row.requeued())
-            }
             db.downloadDao().clearEngineIds()
         }
 
     private suspend fun requeueActive() =
         withContext(dispatcher) {
             awaitReady()
-            mutex.withLock {
-                val active = db.downloadDao().all().filter { it.status.isActive }
-                val engineIds = active.mapNotNull { it.engineId }
-                if (engineIds.isNotEmpty()) engine.cancel(engineIds)
-                active.forEach { row ->
-                    file(row.sourceId, row.songId).delete()
-                    db.downloadDao().upsert(row.requeued())
-                }
-            }
+            mutex.withLock { requeueActiveLocked { true } }
         }
+
+    /** Requeues every active row, cancelling the engine ids [ownedByEngine] accepts; returns the rest. */
+    private suspend fun requeueActiveLocked(ownedByEngine: (Long) -> Boolean): List<Long> {
+        val active = db.downloadDao().all().filter { it.status.isActive }
+        val (owned, other) = active.mapNotNull { it.engineId }.partition(ownedByEngine)
+        if (owned.isNotEmpty()) engine.cancel(owned)
+        active.forEach { row ->
+            file(row.sourceId, row.songId).delete()
+            db.downloadDao().upsert(row.requeued())
+        }
+        return other
+    }
 
     private fun SongDownload.requeued(): SongDownload =
         copy(status = DownloadStatus.Queued, engineId = null, bytes = 0, total = 0, error = null)
@@ -392,11 +389,10 @@ class DownloadRepository(
             showMessage(UiMessage(R.string.error_download_no_address))
             return@withContext
         }
-        if (!requestService()) return@withContext
         val promoted =
             mutex.withLock {
                 if (!queueIfAbsentLocked(sourceId, songId)) return@withContext
-                promote()
+                if (requestService()) promote() else emptyList()
             }
         fetchArtworkSafely(sourceId, promoted.map { it.songId })
     }
@@ -539,7 +535,6 @@ class DownloadRepository(
             showMessage(UiMessage(R.string.error_download_no_address))
             return@withContext
         }
-        if (!requestService()) return@withContext
         val promoted =
             mutex.withLock {
                 songIds.forEach { songId ->
@@ -551,7 +546,7 @@ class DownloadRepository(
                         // One song failing to queue must not abandon the rest of the list.
                     }
                 }
-                promote()
+                if (requestService()) promote() else emptyList()
             }
         fetchArtworkSafely(sourceId, promoted.map { it.songId })
     }
@@ -933,6 +928,7 @@ class DownloadRepository(
         val updated =
             row.copy(
                 status = status,
+                engineId = row.engineId.takeIf { status.isActive },
                 bytes = state.bytes,
                 total = state.total,
                 error =
@@ -1022,7 +1018,8 @@ class DownloadRepository(
                                 // active source's waiting rows, which promote hands over. An inactive
                                 // source's waiting rows never move, and ticking for them would keep this
                                 // loop and its per-second queries alive for the life of the process.
-                                if (active.none { it.engineId != null || it.sourceId == sourceId }) return@launch
+                                val promotable = networkAllowedNow && !transfersSuspended
+                                if (active.none { it.engineId != null || (promotable && it.sourceId == sourceId) }) return@launch
                                 reconcileRows(active)
                                 promote()
                             }

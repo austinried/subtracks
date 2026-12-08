@@ -47,6 +47,23 @@ class DownloadStorageTest {
     }
 
     @Test
+    fun aFailedRenameKeepsUsingTheLegacyTree() {
+        val parent = temporaryFolder.newFolder()
+        val legacy = File(parent, "downloads")
+        legacy.mkdirs()
+        File(legacy, "song").writeText("audio")
+        parent.setWritable(false)
+        try {
+            val root = DownloadStorage.root(parent)
+
+            assertEquals(legacy, root)
+            assertEquals("audio", File(root, "song").readText())
+        } finally {
+            parent.setWritable(true)
+        }
+    }
+
+    @Test
     fun aFreshInstallUsesTheCurrentPath() {
         val parent = temporaryFolder.newFolder()
 

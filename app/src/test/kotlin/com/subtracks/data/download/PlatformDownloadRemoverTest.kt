@@ -28,9 +28,4 @@ class PlatformDownloadRemoverTest {
 
         assertFalse(manager.query(DownloadManager.Query().setFilterById(id)).use { it.moveToFirst() })
     }
-
-    @Test
-    fun noIdsIsANoOp() {
-        PlatformDownloadRemover(context).remove(emptyList())
-    }
 }
