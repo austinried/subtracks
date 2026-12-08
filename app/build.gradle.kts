@@ -171,6 +171,7 @@ aboutLibraries {
 
 val integrationTestClasses =
     listOf(
+        "com.subtracks.data.download.DownloadEngineIntegrationTest",
         "com.subtracks.data.source.subsonic.SubsonicAuthIntegrationTest",
         "com.subtracks.data.source.subsonic.SubsonicErrorIntegrationTest",
         "com.subtracks.data.source.subsonic.SubsonicMediaIntegrationTest",

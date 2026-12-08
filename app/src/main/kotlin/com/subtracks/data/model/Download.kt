@@ -93,6 +93,7 @@ data class DownloadedSong(
     val size: Long = 0,
     val bytes: Long = 0,
     val total: Long = 0,
+    val error: DownloadError? = null,
     val artistSort: String = artistName.orEmpty(),
     val albumSort: String = albumName.orEmpty(),
     val songSort: String = title,

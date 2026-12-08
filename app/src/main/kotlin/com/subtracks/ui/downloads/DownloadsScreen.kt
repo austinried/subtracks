@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +91,7 @@ fun DownloadsRoute(
             }
         },
         onCancel = viewModel::cancelSongs,
+        onRetry = viewModel::retrySongs,
     )
     when (val dialog = pending) {
         is DownloadDeleteTarget.All -> {
@@ -124,6 +126,7 @@ fun DownloadsScreen(
     onBack: () -> Unit,
     onDelete: (DownloadDeleteTarget) -> Unit,
     onCancel: (List<String>) -> Unit,
+    onRetry: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(emptySet<String>()) }
@@ -140,7 +143,7 @@ fun DownloadsScreen(
             )
         },
     ) { padding ->
-        if (tree.songs == 0) {
+        if (tree.empty) {
             EmptyState(stringResource(R.string.downloads_empty), Modifier.padding(padding))
             return@Scaffold
         }
@@ -148,14 +151,23 @@ fun DownloadsScreen(
             modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            item {
-                SummaryRow(tree, onDelete)
+            if (tree.songs > 0) {
+                item {
+                    SummaryRow(tree, onDelete)
+                }
+            }
+            items(tree.unfinished, key = { "unfinished:${it.songId}" }) { song ->
+                SongRow(
+                    song = song,
+                    loadEncoding = loadEncoding,
+                    onDelete = { onDelete(DownloadDeleteTarget.Songs(listOf(song.songId))) },
+                    onCancel = { onCancel(listOf(song.songId)) },
+                    onRetry = { onRetry(listOf(song.songId)) },
+                )
             }
             tree.artists.forEach { artist ->
                 val artistKey = "artist:${artist.id}:${artist.name}"
                 item(key = artistKey) {
-                    val songs = artist.albums.flatMap { it.songs }
-                    val active = activeDownloads(songs)
                     NodeRow(
                         name = artist.name,
                         subtitle =
@@ -167,7 +179,6 @@ fun DownloadsScreen(
                             ),
                         expanded = artistKey in expanded,
                         indent = 0,
-                        progress = nodeProgress(songs),
                         onToggle = { expanded = expanded.toggle(artistKey) },
                         onDelete = {
                             onDelete(
@@ -178,14 +189,12 @@ fun DownloadsScreen(
                                 },
                             )
                         },
-                        onCancel = { onCancel(active.map { it.songId }) },
                     )
                 }
                 if (artistKey in expanded) {
                     artist.albums.forEach { album ->
                         val albumKey = "album:$artistKey:${album.id}:${album.name}"
                         item(key = albumKey) {
-                            val active = activeDownloads(album.songs)
                             NodeRow(
                                 name = album.name,
                                 subtitle =
@@ -197,7 +206,6 @@ fun DownloadsScreen(
                                     ),
                                 expanded = albumKey in expanded,
                                 indent = 1,
-                                progress = nodeProgress(album.songs),
                                 onToggle = { expanded = expanded.toggle(albumKey) },
                                 onDelete = {
                                     onDelete(
@@ -208,7 +216,6 @@ fun DownloadsScreen(
                                         },
                                     )
                                 },
-                                onCancel = { onCancel(active.map { it.songId }) },
                             )
                         }
                         if (albumKey in expanded) {
@@ -253,24 +260,12 @@ private fun NodeRow(
     subtitle: String,
     expanded: Boolean,
     indent: Int,
-    progress: Float?,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
-    onCancel: () -> Unit,
 ) {
     ListItem(
         headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            Column {
-                Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (progress != null) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    )
-                }
-            }
-        },
+        supportingContent = { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = {
             IconButton(onClick = onToggle) {
                 Icon(
@@ -280,30 +275,13 @@ private fun NodeRow(
             }
         },
         trailingContent = {
-            if (progress != null) {
-                IconButton(onClick = onCancel) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.download_cancel_of, name))
-                }
-            } else {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_all_of, name))
-                }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_all_of, name))
             }
         },
         modifier = Modifier.clickable(onClick = onToggle).padding(start = 16.dp * indent),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
-}
-
-private fun activeDownloads(songs: List<DownloadedSong>): List<DownloadedSong> =
-    songs.filter { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Running }
-
-internal fun nodeProgress(songs: List<DownloadedSong>): Float? {
-    val active = activeDownloads(songs)
-    if (active.isEmpty()) return null
-    val completed = songs.count { it.status == DownloadStatus.Completed }
-    val partial = active.sumOf { (it.progress ?: 0f).toDouble() }
-    return ((completed + partial) / songs.size).toFloat().coerceIn(0f, 1f)
 }
 
 @Composable
@@ -312,6 +290,7 @@ private fun SongRow(
     loadEncoding: suspend (DownloadedSong) -> AudioEncoding?,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     var encoding by remember(song.songId) { mutableStateOf<AudioEncoding?>(null) }
     LaunchedEffect(song.songId, song.status) {
@@ -335,13 +314,28 @@ private fun SongRow(
             }
         },
         trailingContent = {
-            if (active) {
-                IconButton(onClick = onCancel) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.download_cancel_of, song.title))
+            when {
+                active -> {
+                    IconButton(onClick = onCancel) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.download_cancel_of, song.title))
+                    }
                 }
-            } else {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_of, song.title))
+
+                song.status == DownloadStatus.Failed -> {
+                    Row {
+                        IconButton(onClick = onRetry) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.retry_download))
+                        }
+                        IconButton(onClick = onDelete) {
+                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_of, song.title))
+                        }
+                    }
+                }
+
+                else -> {
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_of, song.title))
+                    }
                 }
             }
         },
@@ -376,7 +370,11 @@ private fun songSubtitle(
         }
 
         DownloadStatus.Failed -> {
-            stringResource(R.string.download_status_summary, stringResource(R.string.status_failed), size)
+            stringResource(
+                R.string.download_status_summary,
+                stringResource(song.error?.messageRes ?: R.string.error_download_failed),
+                size,
+            )
         }
     }
 }

@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -53,6 +54,14 @@ fun networkMode(context: Context): Flow<NetworkMode> {
         awaitClose { if (registered) runCatching { connectivity?.unregisterNetworkCallback(callback) } }
     }.distinctUntilChanged()
 }
+
+fun downloadsAllowed(
+    context: Context,
+    allowMetered: Flow<Boolean>,
+): Flow<Boolean> =
+    combine(networkMode(context), allowMetered) { mode, allowed ->
+        mode != NetworkMode.Mobile || allowed
+    }.distinctUntilChanged()
 
 fun networkAvailable(context: Context): Flow<Boolean> {
     val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)

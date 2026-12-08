@@ -13,16 +13,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.subtracks.data.repo.DownloadRepository
 import com.subtracks.data.sync.AutoSync
 import com.subtracks.ui.NowPlayingLauncher
 import com.subtracks.ui.SubtracksRoot
 import com.subtracks.ui.theme.SubtracksTheme
+import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
 
 class MainActivity : ComponentActivity() {
     private val launchViewModel: NowPlayingLaunchViewModel by viewModels()
     private val nowPlayingLauncher: NowPlayingLauncher by lazy { GlobalContext.get().get() }
     private val autoSync: AutoSync by lazy { GlobalContext.get().get() }
+    private val downloads: DownloadRepository by lazy { GlobalContext.get().get() }
 
     private val requestNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -30,6 +34,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         autoSync.setForeground(true)
+        downloads.start(recoverInterrupted = true)
+        lifecycleScope.launch { downloads.resume() }
     }
 
     override fun onStop() {

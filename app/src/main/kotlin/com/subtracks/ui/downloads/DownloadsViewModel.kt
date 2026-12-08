@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.subtracks.data.media.readAudioEncoding
 import com.subtracks.data.model.AudioEncoding
 import com.subtracks.data.model.DownloadList
+import com.subtracks.data.model.DownloadStatus
 import com.subtracks.data.model.DownloadedSong
 import com.subtracks.data.repo.DownloadRepository
 import com.subtracks.data.repo.LibraryRepository
@@ -21,9 +22,11 @@ import kotlinx.coroutines.launch
 
 data class DownloadTree(
     val artists: List<DownloadArtistNode> = emptyList(),
+    val unfinished: List<DownloadedSong> = emptyList(),
 ) {
     val songs: Int get() = artists.sumOf { it.albums.sumOf { album -> album.songs.size } }
     val bytes: Long get() = artists.sumOf { it.bytes }
+    val empty: Boolean get() = songs == 0 && unfinished.isEmpty()
 }
 
 data class DownloadArtistNode(
@@ -89,6 +92,13 @@ class DownloadsViewModel(
         }
     }
 
+    fun retrySongs(songIds: List<String>) {
+        viewModelScope.launch {
+            val source = sourceId.first()
+            songIds.forEach { downloadRepository.download(source, it) }
+        }
+    }
+
     suspend fun encoding(song: DownloadedSong): AudioEncoding? =
         downloadRepository.localFile(song.sourceId, song.songId)?.let { readAudioEncoding(it) }
 }
@@ -97,10 +107,11 @@ internal fun buildTree(
     songs: List<DownloadedSong>,
     unknownArtist: String,
     unknownAlbum: String,
-): DownloadTree =
-    DownloadTree(
+): DownloadTree {
+    val completed = songs.filter { it.status == DownloadStatus.Completed }
+    return DownloadTree(
         artists =
-            songs
+            completed
                 .groupBy { it.artistId.orEmpty() to it.artistName.orEmpty() }
                 .map { (artistKey, artistSongs) ->
                     DownloadArtistNode(
@@ -122,4 +133,6 @@ internal fun buildTree(
                                 }.sortedBy { it.sortName.lowercase() },
                     )
                 }.sortedBy { it.sortName.lowercase() },
+        unfinished = songs.filter { it.status != DownloadStatus.Completed },
     )
+}

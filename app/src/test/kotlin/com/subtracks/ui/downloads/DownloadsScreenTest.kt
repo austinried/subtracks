@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.subtracks.data.model.DownloadError
 import com.subtracks.data.model.DownloadStatus
 import com.subtracks.data.model.DownloadedSong
 import com.subtracks.ui.theme.SubtracksTheme
@@ -37,19 +38,19 @@ class DownloadsScreenTest {
             total = 100,
         )
     private val done = active.copy(songId = "s2", title = "Done", status = DownloadStatus.Completed)
+    private val failed =
+        active.copy(
+            songId = "s3",
+            title = "Failed",
+            status = DownloadStatus.Failed,
+            error = DownloadError.FileMissing,
+        )
 
     @Test
-    fun anInProgressNodeShowsCancelAndACompletedNodeShowsDelete() {
+    fun anUnfinishedSongShowsCancelOutsideTheCompletedTree() {
         var cancelled: List<String>? = null
         render(
-            tree =
-                DownloadTree(
-                    artists =
-                        listOf(
-                            artist("ar1", "Active", listOf(active)),
-                            artist("ar2", "Done", listOf(done)),
-                        ),
-                ),
+            tree = DownloadTree(artists = listOf(artist("ar1", "Artist", listOf(done))), unfinished = listOf(active)),
             onCancel = { cancelled = it },
         )
 
@@ -61,13 +62,24 @@ class DownloadsScreenTest {
     }
 
     @Test
-    fun songsUnderAnInProgressNodeAlsoShowCancel() {
-        render(tree = DownloadTree(artists = listOf(artist("ar1", "Artist", listOf(active, done)))), onCancel = {})
+    fun completedSongsStayInTheArtistTree() {
+        render(tree = DownloadTree(artists = listOf(artist("ar1", "Artist", listOf(done)))), onCancel = {})
 
         expandArtistAndAlbum()
 
-        composeRule.onAllNodesWithContentDescription("Cancel download", substring = true).assertCountEquals(3)
         composeRule.onAllNodesWithContentDescription("Delete download of Done").assertCountEquals(1)
+        composeRule.onAllNodesWithContentDescription("Cancel download", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aFailedSongOffersRetryAndDelete() {
+        var retried: List<String>? = null
+        render(tree = DownloadTree(unfinished = listOf(failed)), onCancel = {}, onRetry = { retried = it })
+
+        composeRule.onNodeWithContentDescription("Retry download").performClick()
+        composeRule.onAllNodesWithContentDescription("Delete download of Failed").assertCountEquals(1)
+
+        assertEquals(listOf("s3"), retried)
     }
 
     private fun artist(
@@ -84,6 +96,7 @@ class DownloadsScreenTest {
     private fun render(
         tree: DownloadTree,
         onCancel: (List<String>) -> Unit,
+        onRetry: (List<String>) -> Unit = {},
     ) {
         composeRule.setContent {
             SubtracksTheme {
@@ -93,6 +106,7 @@ class DownloadsScreenTest {
                     onBack = {},
                     onDelete = {},
                     onCancel = onCancel,
+                    onRetry = onRetry,
                 )
             }
         }

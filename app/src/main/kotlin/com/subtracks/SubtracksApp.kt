@@ -1,11 +1,13 @@
 package com.subtracks
 
 import android.app.Application
+import android.os.Environment
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.subtracks.data.LegacyDataCleanup
+import com.subtracks.data.download.DownloadStorage
 import com.subtracks.data.prefs.UserPreferences
 import com.subtracks.data.repo.ArtworkSeedStore
 import com.subtracks.di.appModule
@@ -27,11 +29,13 @@ class SubtracksApp : Application() {
         super.onCreate()
         Log.init(this)
         LegacyDataCleanup.run(this)
+        val downloadsDir =
+            DownloadStorage.root(getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir)
         stopKoin()
         SingletonImageLoader.reset()
         val koin =
             startKoin {
-                modules(appModule(this@SubtracksApp, http))
+                modules(appModule(this@SubtracksApp, http, downloadsDir))
             }.koin
         ArtworkSeedCache.install(koin.get<ArtworkSeedStore>(), koin.get<UserPreferences>())
         SingletonImageLoader.setSafe { context ->

@@ -1,7 +1,6 @@
 package com.subtracks.di
 
 import android.content.Context
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -11,10 +10,13 @@ import com.subtracks.data.db.createAndroidDatabase
 import com.subtracks.data.download.ArtworkFetcher
 import com.subtracks.data.download.ArtworkStore
 import com.subtracks.data.download.DownloadEngine
-import com.subtracks.data.download.DownloadNotifier
+import com.subtracks.data.download.DownloadService
+import com.subtracks.data.download.LegacyDownloadRemover
 import com.subtracks.data.download.OkHttpArtworkFetcher
-import com.subtracks.data.download.SystemDownloadEngine
+import com.subtracks.data.download.OkHttpDownloadEngine
+import com.subtracks.data.download.PlatformDownloadRemover
 import com.subtracks.data.net.LocalNetworkAccess
+import com.subtracks.data.net.downloadsAllowed
 import com.subtracks.data.net.networkAvailable
 import com.subtracks.data.net.networkMode
 import com.subtracks.data.prefs.UserPreferences
@@ -63,6 +65,7 @@ import java.io.File
 fun appModule(
     context: Context,
     http: OkHttpClient,
+    downloadsDir: File,
 ) = module {
     val mainHandler = Handler(Looper.getMainLooper())
     val toast: (UiMessage) -> Unit = { message ->
@@ -111,24 +114,27 @@ fun appModule(
         )
     }
     single { QueueRepository(get()) }
-    single { ArtworkStore(downloadsRoot(context)) }
+    single { ArtworkStore(downloadsDir) }
     single<ArtworkFetcher> { OkHttpArtworkFetcher(get()) }
-    single<DownloadEngine> { SystemDownloadEngine(context.applicationContext) }
+    single<DownloadEngine> { OkHttpDownloadEngine(get(), downloadsDir, context.applicationContext) }
+    single<LegacyDownloadRemover> { PlatformDownloadRemover(context.applicationContext) }
     single {
         DownloadRepository(
             db = get(),
             sourceRepository = get(),
             engine = get(),
-            downloadsDir = downloadsRoot(context),
+            downloadsDir = downloadsDir,
             artworkStore = get(),
             artworkFetcher = get(),
             queueRepository = get(),
+            legacyDownloads = get(),
+            requestService = { DownloadService.start(context.applicationContext) },
+            networkAllowed = downloadsAllowed(context.applicationContext, get<UserPreferences>().downloadOverMetered()),
             showMessage = toast,
             dispatcher = Dispatchers.IO,
             scope = get(named("io")),
-        ).also { it.start() }
+        )
     }
-    single(createdAtStart = true) { DownloadNotifier(context.applicationContext, get(), scope = get()).also { it.start() } }
     single(createdAtStart = true) { SyncNotifier(context.applicationContext, get<SyncManager>().status, scope = get()).also { it.start() } }
     single<PlayerConnection> { MediaSessionConnection(context.applicationContext, get(), get()) }
     single { PlaybackController(get(), get(), get(), get(), get(), showMessage = toast, scope = get(named("playback"))) }
@@ -165,6 +171,3 @@ fun appModule(
     viewModel { params -> PlaylistDetailViewModel(get(), get(), get(), get(), params.get()) }
     viewModel { QueueViewModel(get(), get(), get(), get()) }
 }
-
-private fun downloadsRoot(context: Context): File =
-    File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir, "downloads")

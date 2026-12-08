@@ -162,6 +162,18 @@ class DownloadsViewModelTest {
         assertNull(row("s1"))
     }
 
+    @Test
+    fun retrySongsQueuesOnlyTheFailedDownload() {
+        seedDownloads()
+        runBlocking { db.downloadDao().upsert(SongDownload(sourceId, "s1", DownloadStatus.Failed)) }
+
+        viewModel.retrySongs(listOf("s1", "s2"))
+
+        await { row("s1")?.status == DownloadStatus.Queued }
+        assertEquals(DownloadStatus.Completed, row("s2")?.status)
+        assertEquals(listOf("s1"), fixture.downloadEngine.requests.map { it.second.path.substringAfterLast('/') })
+    }
+
     private fun seedDownloads() {
         sourceId =
             runBlocking {

@@ -21,6 +21,7 @@ import com.subtracks.data.db.createTestDatabase
 import com.subtracks.data.download.ArtworkFetcher
 import com.subtracks.data.download.ArtworkStore
 import com.subtracks.data.download.FakeDownloadEngine
+import com.subtracks.data.download.LegacyDownloadRemover
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
 import com.subtracks.data.model.BulkDownloadAction
@@ -44,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -85,6 +87,10 @@ class DownloadRepositoryTest {
     private lateinit var scope: CoroutineScope
     private val prefs = fakeUserPreferences()
     private val messages = CopyOnWriteArrayList<String>()
+    private val legacyRemoved = CopyOnWriteArrayList<Long>()
+    private val networkAllowed = MutableStateFlow(true)
+    private var serviceRequests = 0
+    private var allowService = true
     private lateinit var resources: Resources
     private val requestedArt = CopyOnWriteArrayList<String>()
     private val auxiliaryDbs = mutableListOf<SubtracksDatabase>()
@@ -119,6 +125,12 @@ class DownloadRepositoryTest {
                 artworkStore = artwork,
                 artworkFetcher = fetcher,
                 queueRepository = queues,
+                legacyDownloads = LegacyDownloadRemover { legacyRemoved += it },
+                requestService = {
+                    serviceRequests++
+                    allowService
+                },
+                networkAllowed = networkAllowed,
                 showMessage = { messages += it.resolve(resources) },
                 scope = scope,
             )
@@ -141,7 +153,7 @@ class DownloadRepositoryTest {
 
             val request = engine.requests.single().second
             assertTrue("expected the download endpoint, was ${request.uri}", request.uri.contains("/rest/download"))
-            assertEquals("downloads/1/s1", request.path)
+            assertEquals("1/s1", request.path)
             assertEquals("Song 1", request.title)
             assertEquals(DownloadStatus.Queued, row(1, "s1")?.status)
         }
@@ -233,6 +245,51 @@ class DownloadRepositoryTest {
             runBlocking { repository.reconcile() }
 
             assertEquals(DownloadStatus.Failed, row(1, "s1")?.status)
+            assertEquals(DownloadError.FileMissing, row(1, "s1")?.error)
+        }
+
+    @Test
+    fun coldStartCancelsLegacyTransfersAndClearsEveryEngineId() =
+        runTest {
+            seedLibrary()
+            runBlocking {
+                db.downloadDao().upsert(SongDownload(1, "s1", DownloadStatus.Completed, engineId = 7))
+                db.downloadDao().upsert(SongDownload(1, "s2", DownloadStatus.Running, engineId = 8))
+                db.downloadDao().upsert(SongDownload(1, "s3", DownloadStatus.Queued, engineId = -9))
+            }
+            seedSongs(3..4)
+            writeFile(1, "s1", "audio")
+            writeFile(1, "s2", "half")
+            writeFile(1, "s3", "part")
+
+            repository.start(recoverInterrupted = true)
+
+            await {
+                row(1, "s1")?.engineId == null &&
+                    row(1, "s2")?.status == DownloadStatus.Queued &&
+                    row(1, "s3")?.status == DownloadStatus.Queued &&
+                    legacyRemoved.toList() == listOf(8L)
+            }
+            Thread.sleep(200)
+            assertTrue(engine.requests.isEmpty())
+            runBlocking { repository.download(1, "s4") }
+            assertEquals(DownloadStatus.Queued, row(1, "s4")?.status)
+            assertNull(row(1, "s4")?.engineId)
+            assertTrue(engine.requests.isEmpty())
+
+            repository.serviceStarted()
+
+            await { engine.requests.size == 3 }
+            assertEquals(listOf(8L), legacyRemoved.toList())
+            assertTrue(engine.cancelled.contains(-9L))
+            assertTrue(file(1, "s1").exists())
+            assertFalse(file(1, "s2").exists())
+            assertFalse(file(1, "s3").exists())
+            val activeIds =
+                allRows()
+                    .filter { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Running }
+                    .map { it.engineId }
+            assertTrue("$activeIds", activeIds.all { it?.let { id -> id < 0 } != false })
         }
 
     @Test
@@ -258,7 +315,7 @@ class DownloadRepositoryTest {
 
             val request = engine.requests.single()
             assertNotEquals(7L, request.first)
-            assertEquals("downloads/1/s1", request.second.path)
+            assertEquals("1/s1", request.second.path)
         }
 
     @Test
@@ -319,7 +376,7 @@ class DownloadRepositoryTest {
         }
 
     @Test
-    fun aRunningDownloadWhoseEngineEntryVanishesIsFailedRatherThanRestarted() =
+    fun aRunningDownloadWhoseEngineEntryVanishesIsRestarted() =
         runTest {
             seedLibrary()
             repository.start()
@@ -331,8 +388,9 @@ class DownloadRepositoryTest {
             engine.forget(id)
             runBlocking { repository.reconcile() }
 
-            assertEquals(DownloadStatus.Failed, row(1, "s1")?.status)
-            assertEquals(1, engine.requests.size)
+            assertEquals(DownloadStatus.Queued, row(1, "s1")?.status)
+            assertEquals(2, engine.requests.size)
+            assertFalse(file(1, "s1").exists())
         }
 
     @Test
@@ -1048,8 +1106,8 @@ class DownloadRepositoryTest {
 
             runBlocking { repository.downloadAll(1, DownloadList.Album, "al1") }
 
-            assertEquals(8, engine.requests.size)
-            assertEquals(32, db.downloadDao().all().count { it.status == DownloadStatus.Queued && it.engineId == null })
+            assertEquals(3, engine.requests.size)
+            assertEquals(37, db.downloadDao().all().count { it.status == DownloadStatus.Queued && it.engineId == null })
         }
 
     @Test
@@ -1064,8 +1122,8 @@ class DownloadRepositoryTest {
             writeFile(1, first.second.path.substringAfterLast('/'), "audio")
             runBlocking { repository.reconcile() }
 
-            assertEquals(9, engine.requests.size)
-            assertEquals((1..9).map { "s$it" }, requestedSongIds())
+            assertEquals(4, engine.requests.size)
+            assertEquals((1..4).map { "s$it" }, requestedSongIds())
         }
 
     @Test
@@ -1081,7 +1139,7 @@ class DownloadRepositoryTest {
 
             runBlocking { repository.reconcile() }
 
-            assertEquals(8, engine.requests.size)
+            assertEquals(3, engine.requests.size)
         }
 
     @Test
@@ -1268,7 +1326,7 @@ class DownloadRepositoryTest {
             seedLibrary()
             runBlocking {
                 db.downloadDao().upsert(SongDownload(1, "s1", DownloadStatus.Completed, bytes = 10, total = 10))
-                db.downloadDao().upsert(SongDownload(1, "s2", DownloadStatus.Queued))
+                db.downloadDao().upsert(SongDownload(1, "s2", DownloadStatus.Queued, bytes = 40, total = 100))
             }
             writeFile(1, "s1", "audio")
             writeFile(1, "s2", "partial")
@@ -1279,6 +1337,7 @@ class DownloadRepositoryTest {
             assertEquals("Album", completed.albumName)
             assertEquals("Artist", completed.artistName)
             assertEquals(5L, completed.size)
+            assertEquals(40L, songs.first { it.songId == "s2" }.size)
 
             runBlocking { repository.removeList(1, DownloadList.Album, "al1") }
 
@@ -1461,7 +1520,7 @@ class DownloadRepositoryTest {
         }
 
     @Test
-    fun aCompletedRowLeftAsAnErrorPageIsFailedOnReconcile() =
+    fun aCompletedRowLeftAsAnErrorPageIsFailedWithoutDeletingIt() =
         runTest {
             seedLibrary()
             runBlocking { db.downloadDao().upsert(SongDownload(1, "s1", DownloadStatus.Completed, bytes = 10, total = 10)) }
@@ -1470,31 +1529,82 @@ class DownloadRepositoryTest {
             runBlocking { repository.reconcile() }
 
             assertEquals(DownloadStatus.Failed, row(1, "s1")?.status)
-            assertFalse(file(1, "s1").exists())
+            assertTrue(file(1, "s1").exists())
             assertNull(repository.localUri("s1"))
         }
 
     @Test
-    fun downloadsAreWifiOnlyUntilThePreferenceAllowsMetered() =
+    fun downloadsWaitForAnAllowedNetwork() =
         runTest {
             seedLibrary()
+            networkAllowed.value = false
+            repository.start(recoverInterrupted = true)
             runBlocking { repository.download(1, "s1") }
-            assertFalse(
-                engine.requests
-                    .single()
-                    .second.allowMetered,
-            )
 
-            prefs.setDownloadOverMetered(true)
-            await { sources.downloadsAllowedOverMetered() }
+            assertTrue(engine.requests.isEmpty())
+            assertEquals(DownloadStatus.Queued, row(1, "s1")?.status)
+            repository.serviceStarted()
 
-            runBlocking { repository.download(1, "s2") }
+            networkAllowed.value = true
 
-            assertTrue(
-                engine.requests
-                    .last()
-                    .second.allowMetered,
-            )
+            await { engine.requests.size == 1 }
+            assertEquals("s1", requestedSongIds().single())
+        }
+
+    @Test
+    fun aNetworkThatBecomesDisallowedRequeuesRunningDownloads() =
+        runTest {
+            seedLibrary()
+            repository.start()
+            runBlocking { repository.download(1, "s1") }
+            val id = engine.requests.single().first
+            engine.running(id, bytes = 40, total = 100)
+            await { row(1, "s1")?.status == DownloadStatus.Running }
+            writeFile(1, "s1", "half")
+
+            networkAllowed.value = false
+
+            await { row(1, "s1")?.status == DownloadStatus.Queued && row(1, "s1")?.engineId == null }
+            assertTrue(engine.cancelled.contains(id))
+            assertFalse(file(1, "s1").exists())
+        }
+
+    @Test
+    fun aServiceTimeoutRequeuesRunningDownloads() =
+        runTest {
+            seedLibrary()
+            repository.start()
+            runBlocking { repository.download(1, "s1") }
+            val id = engine.requests.single().first
+            engine.running(id, bytes = 40, total = 100)
+            await { row(1, "s1")?.status == DownloadStatus.Running }
+            writeFile(1, "s1", "half")
+
+            repository.timeout()
+
+            await { row(1, "s1")?.status == DownloadStatus.Queued && row(1, "s1")?.engineId == null }
+            assertTrue(engine.cancelled.contains(id))
+            assertFalse(file(1, "s1").exists())
+            Thread.sleep(1_200)
+            assertEquals(1, engine.requests.size)
+
+            runBlocking { repository.resume() }
+            repository.serviceStarted()
+
+            await { engine.requests.size == 2 }
+        }
+
+    @Test
+    fun aRejectedServiceStartDoesNotQueueTheDownload() =
+        runTest {
+            seedLibrary()
+            allowService = false
+
+            runBlocking { repository.download(1, "s1") }
+
+            assertEquals(1, serviceRequests)
+            assertNull(row(1, "s1"))
+            assertTrue(engine.requests.isEmpty())
         }
 
     private fun useLoggingDatabase(executions: MutableList<SqlExecution>) {
@@ -1532,6 +1642,12 @@ class DownloadRepositoryTest {
                 artworkStore = artwork,
                 artworkFetcher = fetcher,
                 queueRepository = queues,
+                legacyDownloads = LegacyDownloadRemover { legacyRemoved += it },
+                requestService = {
+                    serviceRequests++
+                    allowService
+                },
+                networkAllowed = networkAllowed,
                 showMessage = { messages += it.resolve(resources) },
                 dispatcher = dispatcher,
                 scope = scope,

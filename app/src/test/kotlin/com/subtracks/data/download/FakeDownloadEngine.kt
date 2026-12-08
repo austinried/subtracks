@@ -4,7 +4,7 @@ import com.subtracks.data.model.DownloadError
 
 class FakeDownloadEngine : DownloadEngine {
     private val downloads = mutableMapOf<Long, EngineDownload>()
-    private var nextId = 1L
+    private var nextId = -1L
 
     val requests = mutableListOf<Pair<Long, EngineRequest>>()
     val cancelled = mutableListOf<Long>()
@@ -18,7 +18,7 @@ class FakeDownloadEngine : DownloadEngine {
         if (enqueueDelayMs > 0) Thread.sleep(enqueueDelayMs)
         val failing = failEnqueueFor
         if (failing != null && request.path.endsWith(failing)) throw IllegalStateException("enqueue failed")
-        val id = nextId++
+        val id = nextId--
         requests += id to request
         downloads[id] = EngineDownload(EngineStatus.Pending)
         return id

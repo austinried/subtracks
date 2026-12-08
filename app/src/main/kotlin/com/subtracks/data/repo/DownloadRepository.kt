@@ -10,6 +10,7 @@ import com.subtracks.data.download.DownloadEngine
 import com.subtracks.data.download.EngineDownload
 import com.subtracks.data.download.EngineRequest
 import com.subtracks.data.download.EngineStatus
+import com.subtracks.data.download.LegacyDownloadRemover
 import com.subtracks.data.download.looksLikeAudio
 import com.subtracks.data.model.Artist
 import com.subtracks.data.model.ArtistBio
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -72,16 +74,26 @@ class DownloadRepository(
     private val artworkStore: ArtworkStore,
     private val artworkFetcher: ArtworkFetcher,
     private val queueRepository: QueueRepository,
+    private val legacyDownloads: LegacyDownloadRemover = LegacyDownloadRemover {},
+    private val requestService: () -> Boolean = { true },
+    private val networkAllowed: Flow<Boolean> = flowOf(true),
     private val showMessage: (UiMessage) -> Unit = {},
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
 ) {
     private val mutex = Mutex()
     private val loaded = CompletableDeferred<Unit>()
+    private val ready = CompletableDeferred<Unit>()
     private var pollJob: Job? = null
 
     @Volatile
     private var started = false
+
+    @Volatile
+    private var networkAllowedNow = true
+
+    @Volatile
+    private var transfersSuspended = false
 
     private val statesFlow = MutableStateFlow<Map<String, SongDownload>>(emptyMap())
     private val completedBySource = mutableMapOf<Long, List<Pair<String, Long>>>()
@@ -91,11 +103,38 @@ class DownloadRepository(
     private val attemptedBios = ConcurrentHashMap.newKeySet<Pair<Long, String>>()
     private val failedArtistImages = ConcurrentHashMap.newKeySet<String>()
 
-    fun start() {
+    fun start(recoverInterrupted: Boolean = false) {
         if (started) return
         started = true
+        transfersSuspended = recoverInterrupted
         downloadsDir.mkdirs()
         File(downloadsDir, NO_MEDIA).createNewFile()
+        if (!recoverInterrupted) ready.complete(Unit)
+        scope.launch {
+            if (recoverInterrupted) {
+                while (true) {
+                    try {
+                        recoverColdStart()
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (failure: Exception) {
+                        Log.w("download", "cold-start recovery failed; retrying", failure)
+                        delay(POLL_MS)
+                    }
+                }
+            }
+            networkAllowedNow =
+                try {
+                    networkAllowed.first()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (failure: Exception) {
+                    Log.w("download", "network policy unavailable; allowing transfers", failure)
+                    true
+                }
+            ready.complete(Unit)
+        }
         scope.launch {
             var resetPoint: QueueResetPoint? = null
             var reconciled: Pair<Long?, Map<String, SongDownload>>? = null
@@ -160,6 +199,7 @@ class DownloadRepository(
             }
         }
         scope.launch {
+            ready.await()
             while (true) {
                 try {
                     sourceRepository.activeSourceId().distinctUntilChanged().collect { reconcile() }
@@ -172,6 +212,29 @@ class DownloadRepository(
             }
         }
         scope.launch {
+            ready.await()
+            var previous: Boolean? = null
+            while (true) {
+                try {
+                    networkAllowed.distinctUntilChanged().collect { allowed ->
+                        networkAllowedNow = allowed
+                        if (previous != null && previous != allowed) {
+                            if (allowed) reconcile() else requeueActive()
+                        }
+                        previous = allowed
+                    }
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (failure: Exception) {
+                    Log.w("download", "network policy observation failed; retrying", failure)
+                    previous = null
+                    delay(POLL_MS)
+                }
+            }
+        }
+        scope.launch {
+            ready.await()
             sourceRepository.offline.collect { offline ->
                 if (offline) {
                     Log.i("download", "offline: cancelling active downloads")
@@ -240,6 +303,70 @@ class DownloadRepository(
         if (started) loaded.await()
     }
 
+    private suspend fun awaitReady() {
+        if (started) ready.await()
+    }
+
+    suspend fun resume() =
+        withContext(dispatcher) {
+            awaitReady()
+            val sourceId = sourceRepository.activeSourceIdOnce()
+            val hasWork =
+                db.downloadDao().all().any { row ->
+                    row.status.isActive && (row.engineId != null || row.sourceId == sourceId)
+                }
+            if (hasWork) requestService()
+        }
+
+    fun serviceStarted() {
+        transfersSuspended = false
+    }
+
+    fun timeout() {
+        transfersSuspended = true
+        scope.launch {
+            try {
+                requeueActive()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (failure: Exception) {
+                Log.w("download", "timeout requeue failed", failure)
+            }
+        }
+    }
+
+    private suspend fun recoverColdStart() =
+        mutex.withLock {
+            val active = db.downloadDao().all().filter { it.status.isActive }
+            val legacyIds = active.mapNotNull { it.engineId?.takeIf { id -> id > 0 } }
+            val engineIds = active.mapNotNull { it.engineId?.takeIf { id -> id < 0 } }
+            runCatching { legacyDownloads.remove(legacyIds) }
+                .onFailure { Log.w("download", "legacy download cancellation failed", it) }
+            if (engineIds.isNotEmpty()) engine.cancel(engineIds)
+            active.forEach { row ->
+                file(row.sourceId, row.songId).delete()
+                db.downloadDao().upsert(row.requeued())
+            }
+            db.downloadDao().clearEngineIds()
+        }
+
+    private suspend fun requeueActive() =
+        withContext(dispatcher) {
+            awaitReady()
+            mutex.withLock {
+                val active = db.downloadDao().all().filter { it.status.isActive }
+                val engineIds = active.mapNotNull { it.engineId }
+                if (engineIds.isNotEmpty()) engine.cancel(engineIds)
+                active.forEach { row ->
+                    file(row.sourceId, row.songId).delete()
+                    db.downloadDao().upsert(row.requeued())
+                }
+            }
+        }
+
+    private fun SongDownload.requeued(): SongDownload =
+        copy(status = DownloadStatus.Queued, engineId = null, bytes = 0, total = 0, error = null)
+
     fun localFile(songId: String): File? =
         statesFlow.value[songId]
             ?.takeIf { it.status == DownloadStatus.Completed }
@@ -256,6 +383,7 @@ class DownloadRepository(
         sourceId: Long,
         songId: String,
     ) = withContext(dispatcher) {
+        awaitReady()
         if (sourceRepository.activeSourceIdOnce() != sourceId) {
             showMessage(UiMessage(R.string.error_download_inactive_source))
             return@withContext
@@ -264,13 +392,12 @@ class DownloadRepository(
             showMessage(UiMessage(R.string.error_download_no_address))
             return@withContext
         }
+        if (!requestService()) return@withContext
         val promoted =
             mutex.withLock {
                 if (!queueIfAbsentLocked(sourceId, songId)) return@withContext
                 promote()
             }
-        // The media is already with the platform, so this only has to happen while we are still
-        // in the foreground: artwork is fetched by us, and it must not hold up the download.
         fetchArtworkSafely(sourceId, promoted.map { it.songId })
     }
 
@@ -289,14 +416,8 @@ class DownloadRepository(
         return true
     }
 
-    /**
-     * Hands the platform as many waiting songs as it can run, oldest first, so the queue it holds
-     * mirrors the list on screen rather than the whole library. Everything else waits as a row
-     * without an engine id, and the next tick promotes it.
-     */
     private suspend fun promote(): List<SongDownload> {
-        // Only the active source is handed over: another source's rows cannot resolve a URL here,
-        // and counting them would fill the window and stall the source actually in use.
+        if (!networkAllowedNow || transfersSuspended) return emptyList()
         val sourceId = sourceRepository.activeSourceIdOnce() ?: return emptyList()
         val rows = db.downloadDao().all().filter { it.sourceId == sourceId }
         val free = IN_FLIGHT_LIMIT - rows.count { it.status.isActive && it.engineId != null }
@@ -315,7 +436,6 @@ class DownloadRepository(
                                 uri = url,
                                 path = enginePath(row.sourceId, row.songId),
                                 title = title,
-                                allowMetered = sourceRepository.downloadsAllowedOverMetered(),
                             ),
                         )
                     } catch (e: CancellationException) {
@@ -335,6 +455,7 @@ class DownloadRepository(
         sourceId: Long,
         songId: String,
     ) = withContext(dispatcher) {
+        awaitReady()
         mutex.withLock {
             if (!removeRow(sourceId, songId)) return@withLock
             sweep(db.downloadDao().all())
@@ -345,6 +466,7 @@ class DownloadRepository(
         sourceId: Long,
         songIds: Collection<String>,
     ) = withContext(dispatcher) {
+        awaitReady()
         val ids = songIds.toHashSet()
         mutex.withLock {
             removeRows(db.downloadDao().all().filter { it.sourceId == sourceId && it.songId in ids })
@@ -355,6 +477,7 @@ class DownloadRepository(
         sourceId: Long,
         songIds: Collection<String>,
     ) = withContext(dispatcher) {
+        awaitReady()
         val ids = songIds.toHashSet()
         mutex.withLock {
             removeRows(
@@ -391,14 +514,18 @@ class DownloadRepository(
         db
             .downloadDao()
             .downloadedSongs(sourceId)
-            .map { rows -> rows.map { it.copy(size = file(sourceId, it.songId).length()) } }
-            .flowOn(dispatcher)
+            .map { rows ->
+                rows.map { row ->
+                    row.copy(size = if (row.status == DownloadStatus.Completed) file(sourceId, row.songId).length() else row.bytes)
+                }
+            }.flowOn(dispatcher)
 
     suspend fun downloadAll(
         sourceId: Long,
         list: DownloadList,
         refId: String,
     ) = withContext(dispatcher) {
+        awaitReady()
         if (sourceRepository.activeSourceIdOnce() != sourceId) {
             showMessage(UiMessage(R.string.error_download_inactive_source))
             return@withContext
@@ -412,10 +539,7 @@ class DownloadRepository(
             showMessage(UiMessage(R.string.error_download_no_address))
             return@withContext
         }
-        // Under one lock, so a cancel that lands mid-loop waits for the queue to be complete and
-        // then removes all of it, rather than missing the songs enqueued after it looked. Holding
-        // it for the whole insert pass makes cancel latency scale with the list length; the promote
-        // below hands over at most IN_FLIGHT_LIMIT, which bounds the platform's queue.
+        if (!requestService()) return@withContext
         val promoted =
             mutex.withLock {
                 songIds.forEach { songId ->
@@ -462,6 +586,7 @@ class DownloadRepository(
         list: DownloadList,
         refId: String,
     ) = withContext(dispatcher) {
+        awaitReady()
         mutex.withLock { removeListRows(sourceId, list, refId) { it.status.isActive } }
     }
 
@@ -470,13 +595,10 @@ class DownloadRepository(
         list: DownloadList,
         refId: String,
     ) = withContext(dispatcher) {
+        awaitReady()
         mutex.withLock { removeListRows(sourceId, list, refId) { it.status == DownloadStatus.Completed } }
     }
 
-    /**
-     * One binder call for the platform, one delete per chunk and one sweep, rather than a round of
-     * each per row: a playlist of thousands took seconds to cancel and left the button stale.
-     */
     private suspend fun removeListRows(
         sourceId: Long,
         list: DownloadList,
@@ -486,6 +608,7 @@ class DownloadRepository(
 
     suspend fun cancelActive() =
         withContext(dispatcher) {
+            awaitReady()
             mutex.withLock { removeRows(db.downloadDao().all().filter { it.status.isActive }) }
         }
 
@@ -510,11 +633,13 @@ class DownloadRepository(
         list: DownloadList,
         refId: String,
     ) = withContext(dispatcher) {
+        awaitReady()
         mutex.withLock { removeListRows(sourceId, list, refId) { true } }
     }
 
     suspend fun removeSource(sourceId: Long) =
         withContext(dispatcher) {
+            awaitReady()
             mutex.withLock {
                 val rows = db.downloadDao().all().filter { it.sourceId == sourceId }
                 captureForReset(sourceId, rows.filter { it.status == DownloadStatus.Completed }.map { it.songId })
@@ -527,6 +652,7 @@ class DownloadRepository(
 
     suspend fun reconcile() =
         withContext(dispatcher) {
+            awaitReady()
             val promoted =
                 mutex.withLock {
                     val rows = db.downloadDao().all()
@@ -695,18 +821,18 @@ class DownloadRepository(
             DownloadStatus.Completed -> {
                 val file = file(row.sourceId, row.songId)
                 when {
-                    !file.exists() -> markFailed(row, DownloadError.FileMissing)
-                    !file.looksLikeAudio() -> markFailed(row, DownloadError.ServerError)
+                    !file.exists() -> reportFailed(row, DownloadError.FileMissing)
+                    !file.looksLikeAudio() -> reportFailed(row, DownloadError.ServerError)
                 }
             }
 
-            // Waiting rows have no engine id by design; the next promote hands them over.
             DownloadStatus.Queued -> {
                 if (row.engineId != null) db.downloadDao().upsert(row.copy(engineId = null))
             }
 
             DownloadStatus.Running -> {
-                markFailed(row, DownloadError.Stopped)
+                file(row.sourceId, row.songId).delete()
+                db.downloadDao().upsert(row.requeued())
             }
 
             DownloadStatus.Failed -> {
@@ -842,6 +968,18 @@ class DownloadRepository(
         }
     }
 
+    private suspend fun reportFailed(
+        row: SongDownload,
+        error: DownloadError,
+    ) {
+        if (row.status == DownloadStatus.Completed) captureForReset(row.sourceId, listOf(row.songId))
+        db.downloadDao().upsert(row.copy(status = DownloadStatus.Failed, engineId = null, error = error))
+        if (row.status == DownloadStatus.Completed) {
+            refreshDownloadedArtistArt(row.sourceId, listOf(row.songId))
+        }
+        Log.w("download", "failed ${row.songId}: $error")
+    }
+
     private suspend fun markFailed(
         row: SongDownload,
         error: DownloadError,
@@ -927,16 +1065,15 @@ class DownloadRepository(
     private fun enginePath(
         sourceId: Long,
         songId: String,
-    ): String = "$ENGINE_DIR/$sourceId/$songId"
+    ): String = "$sourceId/$songId"
 
     private val DownloadStatus.isActive: Boolean
         get() = this == DownloadStatus.Queued || this == DownloadStatus.Running
 
     private companion object {
-        const val ENGINE_DIR = "downloads"
         const val NO_MEDIA = ".nomedia"
         const val POLL_MS = 1_000L
-        const val IN_FLIGHT_LIMIT = 8
+        const val IN_FLIGHT_LIMIT = 3
         const val DELETE_CHUNK = 900
         const val ART_TIMEOUT_MS = 60_000L
         const val BIO_TIMEOUT_MS = 30_000L

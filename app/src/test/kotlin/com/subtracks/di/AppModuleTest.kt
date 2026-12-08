@@ -22,6 +22,7 @@ import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.core.qualifier.named
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -54,7 +55,7 @@ class AppModuleTest {
     @Test
     fun theModuleResolvesThePlaybackGraph() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        koin = startKoin { modules(appModule(context, OkHttpClient())) }.koin
+        koin = startKoin { modules(appModule(context, OkHttpClient(), File(context.cacheDir, "downloads-module"))) }.koin
 
         val downloads = koin.get<DownloadRepository>()
         val controller = koin.get<PlaybackController>()

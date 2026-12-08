@@ -169,7 +169,7 @@ interface DownloadDao {
     @Query(
         "SELECT d.sourceId AS sourceId, d.songId AS songId, s.title AS title, s.albumId AS albumId, al.name AS albumName, " +
             "al.artistId AS artistId, COALESCE(ar.name, al.albumArtist) AS artistName, d.status AS status, " +
-            "d.bytes AS bytes, d.total AS total, " +
+            "d.bytes AS bytes, d.total AS total, d.error AS error, " +
             "COALESCE(NULLIF(ar.sortName, ''), NULLIF(al.albumArtistSort, ''), ar.name, al.albumArtist, '') AS artistSort, " +
             "COALESCE(NULLIF(al.sortName, ''), al.name, '') AS albumSort, " +
             "COALESCE(NULLIF(s.sortName, ''), s.title, '') AS songSort " +
@@ -222,6 +222,9 @@ interface DownloadDao {
 
     @Upsert
     suspend fun upsert(download: SongDownload)
+
+    @Query("UPDATE song_downloads SET engineId = NULL WHERE engineId IS NOT NULL")
+    suspend fun clearEngineIds()
 
     @Query("DELETE FROM song_downloads WHERE sourceId = :sourceId AND songId = :songId")
     suspend fun delete(

@@ -3,7 +3,8 @@ package com.subtracks.ui.downloads
 import com.subtracks.data.model.DownloadStatus
 import com.subtracks.data.model.DownloadedSong
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DownloadTreeTest {
@@ -71,30 +72,44 @@ class DownloadTreeTest {
     }
 
     @Test
-    fun nodeProgressCountsCompletedTracksRatherThanBytes() {
-        val songs =
-            listOf(
-                song("s1", "One", "ar1", "Artist", "al1", "Album", size = 100),
-                song("s2", "Two", "ar1", "Artist", "al1", "Album", size = 50)
-                    .copy(status = DownloadStatus.Running, bytes = 50, total = 100),
+    fun unfinishedSongsAreKeptOutOfTheCompletedTree() {
+        val running = song("s2", "Two", "ar1", "Artist", "al1", "Album", size = 50).copy(status = DownloadStatus.Running)
+        val failed = song("s3", "Three", "ar1", "Artist", "al1", "Album", size = 0).copy(status = DownloadStatus.Failed)
+
+        val tree =
+            buildTree(
+                listOf(song("s1", "One", "ar1", "Artist", "al1", "Album", size = 100), running, failed),
+                "Unknown artist",
+                "Unknown album",
             )
 
-        assertEquals(0.75f, nodeProgress(songs)!!, 0.0001f)
-        assertNull(nodeProgress(listOf(song("s3", "Three", "ar1", "Artist", "al1", "Album", size = 1))))
+        assertEquals(
+            listOf("One"),
+            tree.artists
+                .single()
+                .albums
+                .single()
+                .songs
+                .map { it.title },
+        )
+        assertEquals(listOf("Two", "Three"), tree.unfinished.map { it.title })
+        assertEquals(1, tree.songs)
+        assertEquals(100L, tree.bytes)
+        assertFalse(tree.empty)
     }
 
     @Test
-    fun nodeProgressCountsAFailedTrackInTheDenominator() {
-        val songs =
-            listOf(
-                song("s1", "One", "ar1", "Artist", "al1", "Album", size = 100),
-                song("s2", "Two", "ar1", "Artist", "al1", "Album", size = 100)
-                    .copy(status = DownloadStatus.Failed),
-                song("s3", "Three", "ar1", "Artist", "al1", "Album", size = 100)
-                    .copy(status = DownloadStatus.Running, bytes = 50, total = 100),
+    fun aTreeWithOnlyUnfinishedSongsIsNotEmpty() {
+        val tree =
+            buildTree(
+                listOf(song("s1", "One", "ar1", "Artist", "al1", "Album", size = 0).copy(status = DownloadStatus.Failed)),
+                "Unknown artist",
+                "Unknown album",
             )
 
-        assertEquals(0.5f, nodeProgress(songs)!!, 0.0001f)
+        assertTrue(tree.artists.isEmpty())
+        assertEquals(1, tree.unfinished.size)
+        assertFalse(tree.empty)
     }
 
     private fun song(
