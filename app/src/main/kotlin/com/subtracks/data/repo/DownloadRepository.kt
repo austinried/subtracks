@@ -7,6 +7,7 @@ import com.subtracks.data.db.SubtracksDatabase
 import com.subtracks.data.download.ArtworkFetcher
 import com.subtracks.data.download.ArtworkStore
 import com.subtracks.data.download.DownloadEngine
+import com.subtracks.data.download.DownloadServiceHost
 import com.subtracks.data.download.EngineDownload
 import com.subtracks.data.download.EngineRequest
 import com.subtracks.data.download.EngineStatus
@@ -75,12 +76,12 @@ class DownloadRepository(
     private val artworkFetcher: ArtworkFetcher,
     private val queueRepository: QueueRepository,
     private val legacyDownloads: LegacyDownloadRemover = LegacyDownloadRemover {},
-    private val requestService: () -> Boolean = { true },
+    private val requestService: () -> Unit = {},
     private val networkAllowed: Flow<Boolean> = flowOf(true),
     private val showMessage: (UiMessage) -> Unit = {},
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
-) {
+) : DownloadServiceHost {
     private val mutex = Mutex()
     private val loaded = CompletableDeferred<Unit>()
     private val ready = CompletableDeferred<Unit>()
@@ -93,7 +94,7 @@ class DownloadRepository(
     private var networkAllowedNow = true
 
     @Volatile
-    private var transfersSuspended = false
+    private var serviceRunning = false
 
     private val statesFlow = MutableStateFlow<Map<String, SongDownload>>(emptyMap())
     private val completedBySource = mutableMapOf<Long, List<Pair<String, Long>>>()
@@ -106,7 +107,6 @@ class DownloadRepository(
     fun start(recoverInterrupted: Boolean = false) {
         if (started) return
         started = true
-        transfersSuspended = recoverInterrupted
         downloadsDir.mkdirs()
         File(downloadsDir, NO_MEDIA).createNewFile()
         if (!recoverInterrupted) ready.complete(Unit)
@@ -294,7 +294,7 @@ class DownloadRepository(
             .associate { it.songId to it.downloadedAt }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun activeDownloads(): Flow<List<SongDownload>> =
+    override fun activeDownloads(): Flow<List<SongDownload>> =
         sourceRepository.activeSourceId().flatMapLatest { sourceId ->
             if (sourceId == null) flowOf(emptyList()) else db.downloadDao().activeDownloads(sourceId)
         }
@@ -318,16 +318,15 @@ class DownloadRepository(
             if (hasWork) requestService()
         }
 
-    fun serviceStarted() {
-        transfersSuspended = false
+    override fun serviceStarted() {
+        serviceRunning = true
     }
 
-    fun serviceStopped() {
-        transfersSuspended = true
+    override fun serviceStopped() {
+        serviceRunning = false
     }
 
-    fun timeout() {
-        transfersSuspended = true
+    override fun requeueActiveTransfers() {
         scope.launch {
             try {
                 requeueActive()
@@ -396,12 +395,8 @@ class DownloadRepository(
         val promoted =
             mutex.withLock {
                 if (!queueIfAbsentLocked(sourceId, songId)) return@withContext
-                if (requestService()) {
-                    promote()
-                } else {
-                    serviceStopped()
-                    emptyList()
-                }
+                requestService()
+                promote()
             }
         fetchArtworkSafely(sourceId, promoted.map { it.songId })
     }
@@ -422,7 +417,7 @@ class DownloadRepository(
     }
 
     private suspend fun promote(): List<SongDownload> {
-        if (!networkAllowedNow || transfersSuspended) return emptyList()
+        if (!networkAllowedNow || !serviceRunning) return emptyList()
         val sourceId = sourceRepository.activeSourceIdOnce() ?: return emptyList()
         val rows = db.downloadDao().all().filter { it.sourceId == sourceId }
         val free = IN_FLIGHT_LIMIT - rows.count { it.status.isActive && it.engineId != null }
@@ -555,12 +550,8 @@ class DownloadRepository(
                         // One song failing to queue must not abandon the rest of the list.
                     }
                 }
-                if (requestService()) {
-                    promote()
-                } else {
-                    serviceStopped()
-                    emptyList()
-                }
+                requestService()
+                promote()
             }
         fetchArtworkSafely(sourceId, promoted.map { it.songId })
     }
@@ -659,7 +650,7 @@ class DownloadRepository(
             }
         }
 
-    suspend fun reconcile() =
+    override suspend fun reconcile() =
         withContext(dispatcher) {
             awaitReady()
             val promoted =
@@ -1032,7 +1023,7 @@ class DownloadRepository(
                                 // active source's waiting rows, which promote hands over. An inactive
                                 // source's waiting rows never move, and ticking for them would keep this
                                 // loop and its per-second queries alive for the life of the process.
-                                val promotable = networkAllowedNow && !transfersSuspended
+                                val promotable = networkAllowedNow && serviceRunning
                                 if (active.none { it.engineId != null || (promotable && it.sourceId == sourceId) }) return@launch
                                 reconcileRows(active)
                                 promote()

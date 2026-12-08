@@ -19,16 +19,10 @@ import androidx.core.content.ContextCompat
 import com.subtracks.R
 import com.subtracks.data.repo.DownloadRepository
 import com.subtracks.log.Log
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -37,8 +31,14 @@ class DownloadService :
     KoinComponent {
     private val repository: DownloadRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var collector: Job? = null
-    private val starts = MutableStateFlow(0)
+    private val lifecycle by lazy {
+        DownloadServiceLifecycle(
+            scope = scope,
+            host = repository,
+            stop = ::stopSelfResult,
+            show = { rows -> downloadNotification(resources, rows)?.let(::notify) },
+        )
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -51,42 +51,7 @@ class DownloadService :
         startId: Int,
     ): Int {
         startForeground(initialNotification())
-        repository.serviceStarted()
-        starts.value = startId
-        if (collector?.isActive != true) {
-            collector =
-                scope.launch {
-                    while (true) {
-                        try {
-                            repository.reconcile()
-                            break
-                        } catch (cancellation: CancellationException) {
-                            throw cancellation
-                        } catch (failure: Exception) {
-                            Log.w("download", "service reconciliation failed; retrying", failure)
-                            delay(POLL_MS)
-                        }
-                    }
-                    while (true) {
-                        try {
-                            combine(starts, repository.activeDownloads(), ::Pair).collect { (startId, rows) ->
-                                val content = downloadNotification(resources, rows)
-                                if (content == null) {
-                                    if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
-                                } else {
-                                    notify(content)
-                                }
-                            }
-                            return@launch
-                        } catch (cancellation: CancellationException) {
-                            throw cancellation
-                        } catch (failure: Exception) {
-                            Log.w("download", "service observation failed; retrying", failure)
-                            delay(POLL_MS)
-                        }
-                    }
-                }
-        }
+        lifecycle.started(startId)
         return START_NOT_STICKY
     }
 
@@ -94,12 +59,12 @@ class DownloadService :
         startId: Int,
         fgsType: Int,
     ) {
-        repository.timeout()
+        lifecycle.timedOut()
         stopSelf()
     }
 
     override fun onDestroy() {
-        repository.serviceStopped()
+        lifecycle.destroyed()
         stopForeground(STOP_FOREGROUND_REMOVE)
         scope.cancel()
         super.onDestroy()
@@ -185,11 +150,10 @@ class DownloadService :
         private const val CHANNEL_ID = "downloads"
         private const val ACTION_CANCEL = "com.subtracks.CANCEL_DOWNLOADS"
         private const val PROGRESS_MAX = 100
-        private const val POLL_MS = 1_000L
 
-        fun start(context: Context): Boolean =
+        fun start(context: Context) {
             runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
                 .onFailure { Log.w("download", "download service start failed", it) }
-                .isSuccess
+        }
     }
 }

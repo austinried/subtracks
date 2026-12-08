@@ -53,7 +53,7 @@ class ViewModelRepositoryFixture {
             artworkFetcher = { ByteArray(0) },
             queueRepository = queueRepository,
             scope = repoScope,
-        )
+        ).also { it.serviceStarted() }
     val controller =
         PlaybackController(
             sourceRepository,

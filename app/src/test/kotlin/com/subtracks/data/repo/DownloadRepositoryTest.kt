@@ -128,7 +128,7 @@ class DownloadRepositoryTest {
                 legacyDownloads = LegacyDownloadRemover { legacyRemoved += it },
                 requestService = {
                     serviceRequests++
-                    allowService
+                    if (allowService) repository.serviceStarted()
                 },
                 networkAllowed = networkAllowed,
                 showMessage = { messages += it.resolve(resources) },
@@ -291,6 +291,7 @@ class DownloadRepositoryTest {
             }
             Thread.sleep(200)
             assertTrue(engine.requests.isEmpty())
+            allowService = false
             runBlocking { repository.download(1, "s4") }
             assertEquals(DownloadStatus.Queued, row(1, "s4")?.status)
             assertNull(row(1, "s4")?.engineId)
@@ -330,6 +331,7 @@ class DownloadRepositoryTest {
             seedLibrary()
             db.downloadDao().upsert(SongDownload(1, "s1", DownloadStatus.Queued, engineId = 7))
 
+            repository.serviceStarted()
             runBlocking { repository.reconcile() }
 
             val request = engine.requests.single()
@@ -782,6 +784,7 @@ class DownloadRepositoryTest {
             seedLibrary()
             db.downloadDao().upsert(SongDownload(1, "s1", DownloadStatus.Queued, engineId = 7))
 
+            repository.serviceStarted()
             runBlocking { repository.reconcile() }
 
             assertEquals(1, engine.requests.size)
@@ -1156,6 +1159,7 @@ class DownloadRepositoryTest {
                 }
             }
 
+            repository.serviceStarted()
             runBlocking { repository.reconcile() }
 
             assertEquals(3, engine.requests.size)
@@ -1599,7 +1603,8 @@ class DownloadRepositoryTest {
             await { row(1, "s1")?.status == DownloadStatus.Running }
             writeFile(1, "s1", "half")
 
-            repository.timeout()
+            repository.serviceStopped()
+            repository.requeueActiveTransfers()
 
             await { row(1, "s1")?.status == DownloadStatus.Queued && row(1, "s1")?.engineId == null }
             assertTrue(engine.cancelled.contains(id))
@@ -1625,8 +1630,23 @@ class DownloadRepositoryTest {
             assertEquals(1, serviceRequests)
             assertEquals(DownloadStatus.Queued, row(1, "s1")?.status)
             assertNull(row(1, "s1")?.engineId)
-            Thread.sleep(2_500)
+            Thread.sleep(1_200)
             assertTrue(engine.requests.isEmpty())
+        }
+
+    @Test
+    fun aRefusedStartWhileTheServiceRunsKeepsTransfersGoing() =
+        runTest {
+            seedLibrary()
+            seedSongs(3..3)
+            repository.start()
+            runBlocking { repository.download(1, "s1") }
+            allowService = false
+
+            runBlocking { repository.download(1, "s3") }
+
+            assertEquals(2, serviceRequests)
+            assertEquals(listOf("s1", "s3"), requestedSongIds())
         }
 
     private fun useLoggingDatabase(executions: MutableList<SqlExecution>) {
@@ -1667,7 +1687,7 @@ class DownloadRepositoryTest {
                 legacyDownloads = LegacyDownloadRemover { legacyRemoved += it },
                 requestService = {
                     serviceRequests++
-                    allowService
+                    if (allowService) repository.serviceStarted()
                 },
                 networkAllowed = networkAllowed,
                 showMessage = { messages += it.resolve(resources) },
