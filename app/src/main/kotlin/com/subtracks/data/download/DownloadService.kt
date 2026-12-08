@@ -26,6 +26,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -36,7 +38,7 @@ class DownloadService :
     private val repository: DownloadRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var collector: Job? = null
-    private var lastStartId = 0
+    private val starts = MutableStateFlow(0)
 
     override fun onCreate() {
         super.onCreate()
@@ -48,10 +50,10 @@ class DownloadService :
         flags: Int,
         startId: Int,
     ): Int {
-        lastStartId = startId
+        startForeground(initialNotification())
+        repository.serviceStarted()
+        starts.value = startId
         if (collector?.isActive != true) {
-            startForeground(initialNotification())
-            repository.serviceStarted()
             collector =
                 scope.launch {
                     while (true) {
@@ -67,10 +69,10 @@ class DownloadService :
                     }
                     while (true) {
                         try {
-                            repository.activeDownloads().collect { rows ->
+                            combine(starts, repository.activeDownloads(), ::Pair).collect { (startId, rows) ->
                                 val content = downloadNotification(resources, rows)
                                 if (content == null) {
-                                    if (stopSelfResult(lastStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
+                                    if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
                                 } else {
                                     notify(content)
                                 }
@@ -97,6 +99,7 @@ class DownloadService :
     }
 
     override fun onDestroy() {
+        repository.serviceStopped()
         stopForeground(STOP_FOREGROUND_REMOVE)
         scope.cancel()
         super.onDestroy()

@@ -322,6 +322,10 @@ class DownloadRepository(
         transfersSuspended = false
     }
 
+    fun serviceStopped() {
+        transfersSuspended = true
+    }
+
     fun timeout() {
         transfersSuspended = true
         scope.launch {
@@ -392,7 +396,12 @@ class DownloadRepository(
         val promoted =
             mutex.withLock {
                 if (!queueIfAbsentLocked(sourceId, songId)) return@withContext
-                if (requestService()) promote() else emptyList()
+                if (requestService()) {
+                    promote()
+                } else {
+                    serviceStopped()
+                    emptyList()
+                }
             }
         fetchArtworkSafely(sourceId, promoted.map { it.songId })
     }
@@ -546,7 +555,12 @@ class DownloadRepository(
                         // One song failing to queue must not abandon the rest of the list.
                     }
                 }
-                if (requestService()) promote() else emptyList()
+                if (requestService()) {
+                    promote()
+                } else {
+                    serviceStopped()
+                    emptyList()
+                }
             }
         fetchArtworkSafely(sourceId, promoted.map { it.songId })
     }

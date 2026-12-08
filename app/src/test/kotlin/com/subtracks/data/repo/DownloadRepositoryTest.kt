@@ -1625,6 +1625,7 @@ class DownloadRepositoryTest {
             assertEquals(1, serviceRequests)
             assertEquals(DownloadStatus.Queued, row(1, "s1")?.status)
             assertNull(row(1, "s1")?.engineId)
+            Thread.sleep(2_500)
             assertTrue(engine.requests.isEmpty())
         }
 
