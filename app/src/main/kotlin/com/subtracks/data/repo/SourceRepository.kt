@@ -65,16 +65,11 @@ class SourceRepository(
     @Volatile
     private var downloadQuality = StreamQuality()
 
-    @Volatile
-    private var allowMeteredDownloads = false
-
     private val _offline = MutableStateFlow(false)
     val offline: StateFlow<Boolean> = _offline
 
     private val _activeSource = MutableStateFlow<Long?>(null)
     val activeSource: StateFlow<Long?> = _activeSource
-
-    fun downloadsAllowedOverMetered(): Boolean = allowMeteredDownloads
 
     fun setOfflineMode(enabled: Boolean) {
         Log.i("net", "offline mode -> $enabled")
@@ -84,9 +79,6 @@ class SourceRepository(
     init {
         scope.launch {
             prefs.downloadQuality().collect { downloadQuality = it }
-        }
-        scope.launch {
-            prefs.downloadOverMetered().collect { allowMeteredDownloads = it }
         }
         scope.launch {
             prefs.offlineMode().collect { _offline.value = it }
