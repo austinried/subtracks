@@ -133,7 +133,7 @@ fun appModule(
             showMessage = toast,
             dispatcher = Dispatchers.IO,
             scope = get(named("io")),
-        )
+        ).also { it.start(recoverInterrupted = true) }
     }
     single(createdAtStart = true) { SyncNotifier(context.applicationContext, get<SyncManager>().status, scope = get()).also { it.start() } }
     single<PlayerConnection> { MediaSessionConnection(context.applicationContext, get(), get()) }

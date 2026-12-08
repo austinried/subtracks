@@ -159,6 +159,23 @@ class OkHttpDownloadEngineTest {
         assertFalse(root.resolve("1/s1").exists())
     }
 
+    @Test
+    fun anUnexpectedFailureIsNotRetried() {
+        server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setBody("audio")
+            }
+        engine.close()
+        engine = engine(availableBytes = { throw IllegalStateException("statfs") })
+
+        val id = enqueue("1/s1")
+
+        await { engine.download(id)?.status == EngineStatus.Failed }
+        Thread.sleep(200)
+        assertEquals(1, server.requestCount)
+        assertEquals(DownloadError.Failed, engine.download(id)?.error)
+    }
+
     private fun engine(availableBytes: (File) -> Long = { Long.MAX_VALUE }): OkHttpDownloadEngine =
         OkHttpDownloadEngine(
             OkHttpClient(),

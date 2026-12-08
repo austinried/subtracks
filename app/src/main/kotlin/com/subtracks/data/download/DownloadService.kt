@@ -49,7 +49,6 @@ class DownloadService :
     ): Int {
         if (collector?.isActive != true) {
             startForeground(initialNotification())
-            repository.start(recoverInterrupted = true)
             repository.serviceStarted()
             collector =
                 scope.launch {
@@ -85,7 +84,7 @@ class DownloadService :
                     }
                 }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTimeout(
@@ -93,7 +92,7 @@ class DownloadService :
         fgsType: Int,
     ) {
         repository.timeout()
-        stopSelf(startId)
+        stopSelf()
     }
 
     override fun onDestroy() {

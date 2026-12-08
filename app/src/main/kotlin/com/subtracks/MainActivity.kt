@@ -34,7 +34,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         autoSync.setForeground(true)
-        downloads.start(recoverInterrupted = true)
         lifecycleScope.launch { downloads.resume() }
     }
 

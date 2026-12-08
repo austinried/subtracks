@@ -112,6 +112,7 @@ class OkHttpDownloadEngine(
                     delay(retryDelayMs(attempt))
                 } catch (_: Exception) {
                     if (!transfer.cancelled.get()) fail(transfer, DownloadError.Failed)
+                    return
                 }
             }
         } finally {
