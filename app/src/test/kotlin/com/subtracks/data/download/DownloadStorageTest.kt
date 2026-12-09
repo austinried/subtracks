@@ -52,15 +52,11 @@ class DownloadStorageTest {
         val legacy = File(parent, "downloads")
         legacy.mkdirs()
         File(legacy, "song").writeText("audio")
-        parent.setWritable(false)
-        try {
-            val root = DownloadStorage.root(parent)
 
-            assertEquals(legacy, root)
-            assertEquals("audio", File(root, "song").readText())
-        } finally {
-            parent.setWritable(true)
-        }
+        val root = DownloadStorage.root(parent) { _, _ -> false }
+
+        assertEquals(legacy, root)
+        assertEquals("audio", File(root, "song").readText())
     }
 
     @Test
