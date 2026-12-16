@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/build
         with:
-          gradle-args: ":app:ktlintCheck :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleNightly --no-configuration-cache --console=plain --no-daemon"
+          gradle-args: ":app:ktlintCheck :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleNightly :e2e:ktlintCheck :e2e:compileTestKotlin --no-configuration-cache --console=plain --no-daemon"
       - name: Collect nightly builds
         if: github.ref == 'refs/heads/main'
         run: |
