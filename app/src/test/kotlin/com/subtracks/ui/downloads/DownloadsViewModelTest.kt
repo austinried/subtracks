@@ -56,13 +56,19 @@ class DownloadsViewModelTest {
     }
 
     @Test
-    fun deleteAllRemovesEveryDownloadOfTheSource() {
+    fun deleteAllRemovesTheDownloadedSongsAndKeepsTheUnfinishedOnes() {
         seedDownloads()
+        runBlocking {
+            db.downloadDao().upsert(SongDownload(sourceId, "s2", DownloadStatus.Running, engineId = 7))
+            db.downloadDao().upsert(SongDownload(sourceId, "s3", DownloadStatus.Failed))
+        }
 
         viewModel.deleteAll()
-        await { allRows().isEmpty() }
+        await { row("s1") == null }
 
-        assertTrue("every download row should be gone", allRows().isEmpty())
+        assertNull(row("s1"))
+        assertNotNull("a running download should survive", row("s2"))
+        assertNotNull("a failed download should survive", row("s3"))
     }
 
     @Test

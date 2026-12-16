@@ -133,7 +133,7 @@ fun DownloadsRoute(
 @Composable
 fun DownloadsScreen(
     tree: DownloadTree,
-    coverArt: (String?, Boolean) -> CoverArtRef?,
+    coverArt: (String?) -> CoverArtRef?,
     loadEncoding: suspend (DownloadedSong) -> AudioEncoding?,
     onBack: () -> Unit,
     onDelete: (DownloadDeleteTarget) -> Unit,
@@ -256,7 +256,7 @@ fun DownloadsScreen(
                             ),
                         art = {
                             CoverArt(
-                                ref = coverArt(artist.coverArt, true),
+                                ref = coverArt(artist.coverArt),
                                 name = artist.name,
                                 modifier = Modifier.size(ART_SIZE).clip(CircleShape),
                             )
@@ -290,7 +290,7 @@ fun DownloadsScreen(
                                     ),
                                 art = {
                                     CoverArt(
-                                        ref = coverArt(album.coverArt, true),
+                                        ref = coverArt(album.coverArt),
                                         name = album.name,
                                         modifier = Modifier.size(ART_SIZE).clip(RoundedCornerShape(8.dp)),
                                     )
@@ -388,7 +388,7 @@ private fun NodeRow(
 @Composable
 private fun RequestRow(
     request: DownloadRequestNode,
-    coverArt: (String?, Boolean) -> CoverArtRef?,
+    coverArt: (String?) -> CoverArtRef?,
     onCancel: () -> Unit,
 ) {
     val current = request.current
@@ -420,7 +420,7 @@ private fun RequestRow(
         },
         leadingContent = {
             CoverArt(
-                ref = coverArt(request.coverArt, true),
+                ref = coverArt(request.coverArt),
                 name = request.name,
                 modifier = Modifier.size(ART_SIZE).clip(if (request.list == DownloadList.Artist) CircleShape else RoundedCornerShape(8.dp)),
             )
@@ -437,7 +437,7 @@ private fun RequestRow(
 @Composable
 private fun UnfinishedRow(
     song: DownloadedSong,
-    coverArt: (String?, Boolean) -> CoverArtRef?,
+    coverArt: (String?) -> CoverArtRef?,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
@@ -471,7 +471,7 @@ private fun UnfinishedRow(
         },
         leadingContent = {
             CoverArt(
-                ref = coverArt(song.albumCoverArt, true),
+                ref = coverArt(song.albumCoverArt),
                 name = song.albumName ?: song.title,
                 modifier = Modifier.size(ART_SIZE).clip(RoundedCornerShape(8.dp)),
             )

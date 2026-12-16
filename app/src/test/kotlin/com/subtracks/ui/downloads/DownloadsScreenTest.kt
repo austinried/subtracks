@@ -144,7 +144,7 @@ class DownloadsScreenTest {
             SubtracksTheme {
                 DownloadsScreen(
                     tree = tree,
-                    coverArt = { _, _ -> null },
+                    coverArt = { null },
                     loadEncoding = { null },
                     onBack = {},
                     onDelete = onDelete,

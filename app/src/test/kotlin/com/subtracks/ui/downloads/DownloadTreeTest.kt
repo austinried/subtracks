@@ -141,6 +141,21 @@ class DownloadTreeTest {
     }
 
     @Test
+    fun aChosenPlaylistThatIsNoLongerInTheLibraryIsNamedAfterItsCurrentSong() {
+        val tree =
+            buildTree(
+                listOf(
+                    song("s1", "One", "ar1", "Artist", "al1", "First", size = 0)
+                        .copy(requestList = DownloadList.Playlist, requestRefId = "pl-gone", status = DownloadStatus.Running),
+                ),
+                "Unknown artist",
+                "Unknown album",
+            )
+
+        assertEquals("One", tree.requests.single().name)
+    }
+
+    @Test
     fun aTreeWithOnlyAChosenListInProgressIsNotEmpty() {
         val tree =
             buildTree(

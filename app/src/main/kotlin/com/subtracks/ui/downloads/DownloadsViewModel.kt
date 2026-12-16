@@ -83,7 +83,7 @@ class DownloadsViewModel(
 
     fun deleteAll() {
         viewModelScope.launch {
-            downloadRepository.removeSource(sourceId.first())
+            downloadRepository.removeCompleted(sourceId.first())
             playbackController.refreshMediaItems()
         }
     }
@@ -119,10 +119,7 @@ class DownloadsViewModel(
         }
     }
 
-    fun coverArt(
-        coverArt: String?,
-        thumbnail: Boolean,
-    ): CoverArtRef? = sourceRepository.coverArt(coverArt, thumbnail)
+    fun coverArt(coverArt: String?): CoverArtRef? = sourceRepository.coverArt(coverArt, thumbnail = true)
 
     suspend fun encoding(song: DownloadedSong): AudioEncoding? =
         downloadRepository.localFile(song.sourceId, song.songId)?.let { readAudioEncoding(it) }
@@ -160,18 +157,24 @@ internal fun buildTree(
                                 }.sortedBy { it.sortName.lowercase() },
                     )
                 }.sortedBy { it.sortName.lowercase() },
-        unfinished = songs.filter { it.status != DownloadStatus.Completed && !(it.inProgress && it.requestList != null) },
+        unfinished = songs.filter { it.status != DownloadStatus.Completed && !(it.inProgress && it.requestKey != null) },
         requests =
             songs
-                .filter { it.requestList != null && it.requestRefId != null }
-                .groupBy { it.requestList!! to it.requestRefId!! }
+                .groupBy { it.requestKey }
                 .mapNotNull { (key, requested) ->
                     val active = requested.filter { it.inProgress }
-                    if (active.isEmpty()) return@mapNotNull null
+                    if (key == null || active.isEmpty()) return@mapNotNull null
+                    val current = active.first()
                     DownloadRequestNode(
                         list = key.first,
                         refId = key.second,
-                        name = requested.firstNotNullOfOrNull { it.requestName } ?: key.second,
+                        name =
+                            requested.firstNotNullOfOrNull { it.requestName }
+                                ?: when (key.first) {
+                                    DownloadList.Album -> current.albumName ?: unknownAlbum
+                                    DownloadList.Artist -> current.artistName ?: unknownArtist
+                                    DownloadList.Playlist -> current.title
+                                },
                         coverArt = requested.firstNotNullOfOrNull { it.requestCoverArt },
                         total = requested.size,
                         done = requested.count { it.status == DownloadStatus.Completed },
@@ -180,6 +183,9 @@ internal fun buildTree(
                 },
     )
 }
+
+private val DownloadedSong.requestKey: Pair<DownloadList, String>?
+    get() = requestList?.let { list -> requestRefId?.let { list to it } }
 
 private val DownloadedSong.inProgress: Boolean
     get() = status == DownloadStatus.Queued || status == DownloadStatus.Running

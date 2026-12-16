@@ -631,6 +631,14 @@ class DownloadRepository(
         mutex.withLock { removeListRows(sourceId, list, refId) { true } }
     }
 
+    suspend fun removeCompleted(sourceId: Long) =
+        withContext(dispatcher) {
+            awaitReady()
+            mutex.withLock {
+                removeRows(db.downloadDao().all().filter { it.sourceId == sourceId && it.status == DownloadStatus.Completed })
+            }
+        }
+
     suspend fun removeSource(sourceId: Long) =
         withContext(dispatcher) {
             awaitReady()

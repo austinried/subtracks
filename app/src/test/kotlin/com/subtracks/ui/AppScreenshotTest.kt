@@ -490,7 +490,7 @@ class AppScreenshotTest {
             SubtracksTheme {
                 DownloadsScreen(
                     tree = tree,
-                    coverArt = { id, _ -> id?.let { CoverArtRef(it, "test:$it") } },
+                    coverArt = { id -> id?.let { CoverArtRef(it, "test:$it") } },
                     loadEncoding = { AudioEncoding(mimeType = "audio/flac", bitrate = 1_000_000) },
                     onBack = {},
                     onDelete = {},
