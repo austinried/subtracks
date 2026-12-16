@@ -170,6 +170,7 @@ fun appModule(
             get(),
             get(),
             get(),
+            get(),
             context.getString(R.string.unknown_artist),
             context.getString(R.string.unknown_album),
         )

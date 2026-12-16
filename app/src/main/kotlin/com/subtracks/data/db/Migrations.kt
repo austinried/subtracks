@@ -800,6 +800,14 @@ private suspend fun backfillArtistArt(connection: SQLiteConnection) {
     }
 }
 
+val MIGRATION_39_40 =
+    object : Migration(39, 40) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE `song_downloads` ADD COLUMN `requestList` TEXT")
+            connection.execSQL("ALTER TABLE `song_downloads` ADD COLUMN `requestRefId` TEXT")
+        }
+    }
+
 val MIGRATIONS: Array<Migration> =
     arrayOf(
         MIGRATION_1_2,
@@ -840,4 +848,5 @@ val MIGRATIONS: Array<Migration> =
         MIGRATION_36_37,
         MIGRATION_37_38,
         MIGRATION_38_39,
+        MIGRATION_39_40,
     )

@@ -1,5 +1,6 @@
 package com.subtracks.ui.downloads
 
+import com.subtracks.data.model.DownloadList
 import com.subtracks.data.model.DownloadStatus
 import com.subtracks.data.model.DownloadedSong
 import org.junit.Assert.assertEquals
@@ -111,6 +112,69 @@ class DownloadTreeTest {
         assertEquals(1, tree.unfinished.size)
         assertFalse(tree.empty)
     }
+
+    @Test
+    fun activeSongsOfAChosenListShowAsOneRequestWithOverallProgress() {
+        val album = DownloadList.Album to "al1"
+        val tree =
+            buildTree(
+                listOf(
+                    song("s1", "One", "ar1", "Artist", "al1", "First", size = 10).requested(album),
+                    song("s2", "Two", "ar1", "Artist", "al1", "First", size = 0)
+                        .requested(album)
+                        .copy(status = DownloadStatus.Running, bytes = 50, total = 100),
+                    song("s3", "Three", "ar1", "Artist", "al1", "First", size = 0).requested(album).copy(status = DownloadStatus.Queued),
+                    song("s4", "Four", "ar1", "Artist", "al1", "First", size = 0).requested(album).copy(status = DownloadStatus.Failed),
+                    song("s5", "Five", "ar2", "Other", "al2", "Second", size = 0).copy(status = DownloadStatus.Queued),
+                ),
+                "Unknown artist",
+                "Unknown album",
+            )
+
+        val request = tree.requests.single()
+        assertEquals("First", request.name)
+        assertEquals(4, request.total)
+        assertEquals(1, request.done)
+        assertEquals("Two", request.current.title)
+        assertEquals(1.5f / 4, request.progress)
+        assertEquals(listOf("Four", "Five"), tree.unfinished.map { it.title })
+    }
+
+    @Test
+    fun aTreeWithOnlyAChosenListInProgressIsNotEmpty() {
+        val tree =
+            buildTree(
+                listOf(
+                    song("s1", "One", "ar1", "Artist", "al1", "First", size = 0)
+                        .requested(DownloadList.Album to "al1")
+                        .copy(status = DownloadStatus.Queued),
+                ),
+                "Unknown artist",
+                "Unknown album",
+            )
+
+        assertFalse(tree.empty)
+    }
+
+    @Test
+    fun aChosenListLeavesDownloadingOnceNothingIsActive() {
+        val album = DownloadList.Album to "al1"
+        val tree =
+            buildTree(
+                listOf(
+                    song("s1", "One", "ar1", "Artist", "al1", "First", size = 10).requested(album),
+                    song("s2", "Two", "ar1", "Artist", "al1", "First", size = 0).requested(album).copy(status = DownloadStatus.Failed),
+                ),
+                "Unknown artist",
+                "Unknown album",
+            )
+
+        assertTrue(tree.requests.isEmpty())
+        assertEquals(listOf("Two"), tree.unfinished.map { it.title })
+    }
+
+    private fun DownloadedSong.requested(request: Pair<DownloadList, String>) =
+        copy(requestList = request.first, requestRefId = request.second, requestName = albumName)
 
     private fun song(
         id: String,

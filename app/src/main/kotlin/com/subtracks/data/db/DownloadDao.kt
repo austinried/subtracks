@@ -172,11 +172,19 @@ interface DownloadDao {
             "d.bytes AS bytes, d.total AS total, d.error AS error, " +
             "COALESCE(NULLIF(ar.sortName, ''), NULLIF(al.albumArtistSort, ''), ar.name, al.albumArtist, '') AS artistSort, " +
             "COALESCE(NULLIF(al.sortName, ''), al.name, '') AS albumSort, " +
-            "COALESCE(NULLIF(s.sortName, ''), s.title, '') AS songSort " +
+            "COALESCE(NULLIF(s.sortName, ''), s.title, '') AS songSort, " +
+            "s.track AS track, al.coverArt AS albumCoverArt, ar.coverArt AS artistCoverArt, " +
+            "d.requestList AS requestList, d.requestRefId AS requestRefId, " +
+            "CASE d.requestList WHEN 'Album' THEN ral.name WHEN 'Artist' THEN rar.name WHEN 'Playlist' THEN rpl.name END AS requestName, " +
+            "CASE d.requestList WHEN 'Album' THEN ral.coverArt WHEN 'Artist' THEN rar.coverArt WHEN 'Playlist' THEN rpl.coverArt END " +
+            "AS requestCoverArt " +
             "FROM song_downloads d " +
             "JOIN songs s ON s.sourceId = d.sourceId AND s.id = d.songId " +
             "LEFT JOIN albums al ON al.sourceId = s.sourceId AND al.id = s.albumId " +
             "LEFT JOIN artists ar ON ar.sourceId = al.sourceId AND ar.id = al.artistId " +
+            "LEFT JOIN albums ral ON d.requestList = 'Album' AND ral.sourceId = d.sourceId AND ral.id = d.requestRefId " +
+            "LEFT JOIN artists rar ON d.requestList = 'Artist' AND rar.sourceId = d.sourceId AND rar.id = d.requestRefId " +
+            "LEFT JOIN playlists rpl ON d.requestList = 'Playlist' AND rpl.sourceId = d.sourceId AND rpl.id = d.requestRefId " +
             "WHERE d.sourceId = :sourceId ORDER BY s.disc, s.track, s.id",
     )
     fun downloadedSongs(sourceId: Long): Flow<List<DownloadedSong>>

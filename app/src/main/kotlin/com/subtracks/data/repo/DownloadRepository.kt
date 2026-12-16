@@ -389,13 +389,22 @@ class DownloadRepository(
     private suspend fun queueIfAbsentLocked(
         sourceId: Long,
         songId: String,
+        request: Pair<DownloadList, String>? = null,
     ): Boolean {
         if (alreadyDownloadingOrDownloaded(sourceId, songId)) return false
         val existing = db.downloadDao().find(sourceId, songId)
         existing?.engineId?.let { engine.cancel(listOf(it)) }
         dir(sourceId).mkdirs()
         file(sourceId, songId).delete()
-        db.downloadDao().upsert(SongDownload(sourceId = sourceId, songId = songId, status = DownloadStatus.Queued))
+        db.downloadDao().upsert(
+            SongDownload(
+                sourceId = sourceId,
+                songId = songId,
+                status = DownloadStatus.Queued,
+                requestList = request?.first ?: existing?.requestList,
+                requestRefId = request?.second ?: existing?.requestRefId,
+            ),
+        )
         Log.i("download", "queued song=$songId (source $sourceId)")
         ensurePolling()
         return true
@@ -528,7 +537,7 @@ class DownloadRepository(
             mutex.withLock {
                 songIds.forEach { songId ->
                     try {
-                        queueIfAbsentLocked(sourceId, songId)
+                        queueIfAbsentLocked(sourceId, songId, list to refId)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

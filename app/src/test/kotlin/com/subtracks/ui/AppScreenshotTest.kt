@@ -38,7 +38,12 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
 import com.subtracks.data.model.ArtistAlbums
+import com.subtracks.data.model.AudioEncoding
 import com.subtracks.data.model.CoverArtRef
+import com.subtracks.data.model.DownloadError
+import com.subtracks.data.model.DownloadList
+import com.subtracks.data.model.DownloadStatus
+import com.subtracks.data.model.DownloadedSong
 import com.subtracks.data.model.ListDownloadStatus
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.PlaylistSongItem
@@ -50,6 +55,9 @@ import com.subtracks.playback.QueueItem
 import com.subtracks.playback.RepeatMode
 import com.subtracks.ui.components.ArtistArt
 import com.subtracks.ui.components.DOWNLOADING_INDICATOR_TAG
+import com.subtracks.ui.downloads.DownloadTree
+import com.subtracks.ui.downloads.DownloadsScreen
+import com.subtracks.ui.downloads.buildTree
 import com.subtracks.ui.library.ALBUM_COVER_TAG
 import com.subtracks.ui.library.ARTIST_NAME_SCRIM_TAG
 import com.subtracks.ui.library.AlbumDetailScreen
@@ -446,6 +454,57 @@ class AppScreenshotTest {
     }
 
     @Test
+    fun downloads() {
+        captureDownloads(
+            Fixtures.downloadTree,
+            expand = emptyList(),
+            file = "src/test/screenshots/downloads.png",
+        )
+    }
+
+    @Test
+    fun downloadsCancelAllDialog() {
+        captureDownloads(Fixtures.downloadTree, expand = listOf("Cancel all"), file = "src/test/screenshots/downloads_cancel_all.png")
+    }
+
+    @Test
+    fun downloadsSingleSong() {
+        captureDownloads(
+            Fixtures.singleSongTree,
+            expand = listOf("Radiohead", "OK Computer"),
+            file = "src/test/screenshots/downloads_single.png",
+        )
+    }
+
+    @Test
+    fun downloadsSingleSongInProgress() {
+        captureDownloads(Fixtures.singleSongInProgressTree, expand = emptyList(), file = "src/test/screenshots/downloads_single_active.png")
+    }
+
+    private fun captureDownloads(
+        tree: DownloadTree,
+        expand: List<String>,
+        file: String,
+    ) {
+        composeRule.setContent {
+            SubtracksTheme {
+                DownloadsScreen(
+                    tree = tree,
+                    coverArt = { id, _ -> id?.let { CoverArtRef(it, "test:$it") } },
+                    loadEncoding = { AudioEncoding(mimeType = "audio/flac", bitrate = 1_000_000) },
+                    onBack = {},
+                    onDelete = {},
+                    onCancel = {},
+                    onRetry = {},
+                )
+            }
+        }
+        expand.forEach { composeRule.onAllNodesWithText(it)[0].performClick() }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(file)
+    }
+
+    @Test
     fun addSource() {
         captureAddSource(useTokenAuth = true, file = "src/test/screenshots/add_source.png")
     }
@@ -653,6 +712,117 @@ class AppScreenshotTest {
 }
 
 private object Fixtures {
+    private fun download(
+        id: String,
+        title: String,
+        album: String,
+        artist: String,
+        status: DownloadStatus = DownloadStatus.Completed,
+        track: Long = 1,
+        request: Pair<DownloadList, String>? = null,
+    ) = DownloadedSong(
+        songId = id,
+        sourceId = 1,
+        title = title,
+        albumId = "al-$album",
+        albumName = album,
+        artistId = "ar-$artist",
+        artistName = artist,
+        status = status,
+        size = 31_000_000,
+        bytes = if (status == DownloadStatus.Running) 12_000_000 else 0,
+        total = if (status == DownloadStatus.Running) 31_000_000 else 0,
+        error = if (status == DownloadStatus.Failed) DownloadError.ServerError else null,
+        track = track,
+        albumCoverArt = "art-$album",
+        artistCoverArt = "art-$artist",
+        requestList = request?.first,
+        requestRefId = request?.second,
+        requestName = request?.second,
+        requestCoverArt = request?.let { "art-${it.second}" },
+    )
+
+    val downloadTree =
+        buildTree(
+            listOf(
+                download("r1", "Airbag", "OK Computer", "Radiohead", track = 1),
+                download("r2", "Paranoid Android", "OK Computer", "Radiohead", track = 2),
+                download("r3", "Subterranean Homesick Alien", "OK Computer", "Radiohead", track = 3),
+                download("r4", "Everything In Its Right Place", "Kid A", "Radiohead", track = 1),
+                download("p1", "Mysterons", "Dummy", "Portishead", track = 1),
+                download("b1", "Roygbiv", "Music Has the Right to Children", "Boards of Canada", track = 4),
+                download("q0", "Risingson", "Mezzanine", "Massive Attack", track = 2, request = DownloadList.Album to "Mezzanine"),
+                download(
+                    "q1",
+                    "Teardrop",
+                    "Mezzanine",
+                    "Massive Attack",
+                    DownloadStatus.Running,
+                    track = 3,
+                    request =
+                        DownloadList.Album to "Mezzanine",
+                ),
+                download(
+                    "q2",
+                    "Angel",
+                    "Mezzanine",
+                    "Massive Attack",
+                    DownloadStatus.Queued,
+                    track = 1,
+                    request =
+                        DownloadList.Album to "Mezzanine",
+                ),
+                download(
+                    "q3",
+                    "Inertia Creeps",
+                    "Mezzanine",
+                    "Massive Attack",
+                    DownloadStatus.Queued,
+                    track = 4,
+                    request =
+                        DownloadList.Album to "Mezzanine",
+                ),
+                download(
+                    "t1",
+                    "Xtal",
+                    "Selected Ambient Works 85-92",
+                    "Aphex Twin",
+                    DownloadStatus.Queued,
+                    track = 1,
+                    request =
+                        DownloadList.Artist to "Aphex Twin",
+                ),
+                download(
+                    "t2",
+                    "Tha",
+                    "Selected Ambient Works 85-92",
+                    "Aphex Twin",
+                    DownloadStatus.Queued,
+                    track = 2,
+                    request =
+                        DownloadList.Artist to "Aphex Twin",
+                ),
+                download("x1", "Glory Box", "Dummy", "Portishead", DownloadStatus.Running, track = 11),
+                download("f1", "Windowlicker", "Windowlicker", "Aphex Twin", DownloadStatus.Failed, track = 1),
+            ),
+            unknownArtist = "Unknown artist",
+            unknownAlbum = "Unknown album",
+        )
+
+    val singleSongTree =
+        buildTree(
+            listOf(download("s1", "Paranoid Android", "OK Computer", "Radiohead", track = 2)),
+            unknownArtist = "Unknown artist",
+            unknownAlbum = "Unknown album",
+        )
+
+    val singleSongInProgressTree =
+        buildTree(
+            listOf(download("s1", "Paranoid Android", "OK Computer", "Radiohead", DownloadStatus.Running, track = 2)),
+            unknownArtist = "Unknown artist",
+            unknownAlbum = "Unknown album",
+        )
+
     val sources =
         listOf(
             Source(id = 1, name = "Navidrome", address = "https://navidrome.homelab.example.com:4533", isActive = true, createdAt = 0),

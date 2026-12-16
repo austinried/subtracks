@@ -898,6 +898,27 @@ class DownloadRepositoryTest {
         }
 
     @Test
+    fun aListDownloadRemembersWhatWasChosenAcrossARetry() =
+        runTest {
+            seedLibrary()
+
+            runBlocking { repository.downloadAll(1, DownloadList.Album, "al1") }
+            val queued = runBlocking { repository.downloadedSongs(1).first() }
+            assertEquals(listOf(DownloadList.Album, DownloadList.Album), queued.map { it.requestList })
+            assertEquals(listOf("Album", "Album"), queued.map { it.requestName })
+            assertEquals(listOf(ALBUM_ART, ALBUM_ART), queued.map { it.requestCoverArt })
+
+            runBlocking {
+                db.downloadDao().upsert(row(1, "s1")!!.copy(status = DownloadStatus.Failed, engineId = null))
+                repository.download(1, "s1")
+            }
+
+            assertEquals(DownloadStatus.Queued, row(1, "s1")?.status)
+            assertEquals(DownloadList.Album, row(1, "s1")?.requestList)
+            assertEquals("al1", row(1, "s1")?.requestRefId)
+        }
+
+    @Test
     fun downloadingAListSkipsTheSongsItAlreadyHas() =
         runTest {
             seedLibrary()

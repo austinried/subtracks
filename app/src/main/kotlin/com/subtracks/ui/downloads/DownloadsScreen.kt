@@ -1,23 +1,29 @@
 package com.subtracks.ui.downloads
 
 import android.text.format.Formatter
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,18 +43,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.subtracks.R
 import com.subtracks.data.model.AudioEncoding
+import com.subtracks.data.model.CoverArtRef
 import com.subtracks.data.model.DownloadList
 import com.subtracks.data.model.DownloadStatus
 import com.subtracks.data.model.DownloadedSong
+import com.subtracks.ui.components.CoverArt
 import com.subtracks.ui.components.DeleteDownloadsDialog
 import com.subtracks.ui.components.DismissOnRequest
 import com.subtracks.ui.components.EmptyState
@@ -82,6 +92,7 @@ fun DownloadsRoute(
     DismissOnRequest(dismissals) { pending = null }
     DownloadsScreen(
         tree = tree,
+        coverArt = viewModel::coverArt,
         loadEncoding = viewModel::encoding,
         onBack = onBack,
         onDelete = { target ->
@@ -122,6 +133,7 @@ fun DownloadsRoute(
 @Composable
 fun DownloadsScreen(
     tree: DownloadTree,
+    coverArt: (String?, Boolean) -> CoverArtRef?,
     loadEncoding: suspend (DownloadedSong) -> AudioEncoding?,
     onBack: () -> Unit,
     onDelete: (DownloadDeleteTarget) -> Unit,
@@ -130,6 +142,21 @@ fun DownloadsScreen(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(emptySet<String>()) }
+    var confirm by remember { mutableStateOf<BulkConfirm?>(null) }
+    confirm?.let { dialog ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(stringResource(dialog.title)) },
+            text = { Text(dialog.message) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    dialog.onConfirm()
+                }) { Text(stringResource(dialog.confirmLabel)) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(dialog.dismissLabel)) } },
+        )
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -147,23 +174,73 @@ fun DownloadsScreen(
             EmptyState(stringResource(R.string.downloads_empty), Modifier.padding(padding))
             return@Scaffold
         }
-        LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
-        ) {
-            if (tree.songs > 0) {
-                item {
-                    SummaryRow(tree, onDelete)
-                }
-            }
-            items(tree.unfinished, key = { "unfinished:${it.songId}" }) { song ->
-                SongRow(
+        val active = tree.unfinished.filter { it.status != DownloadStatus.Failed }
+        val failed = tree.unfinished.filter { it.status == DownloadStatus.Failed }
+
+        fun LazyListScope.unfinishedItems(songs: List<DownloadedSong>) {
+            items(songs, key = { "unfinished:${it.songId}" }) { song ->
+                UnfinishedRow(
                     song = song,
-                    loadEncoding = loadEncoding,
+                    coverArt = coverArt,
                     onDelete = { onDelete(DownloadDeleteTarget.Songs(listOf(song.songId))) },
                     onCancel = { onCancel(listOf(song.songId)) },
                     onRetry = { onRetry(listOf(song.songId)) },
                 )
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.padding(padding).fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            if (active.isNotEmpty() || tree.requests.isNotEmpty()) {
+                item(key = "header:active") {
+                    SectionHeader(title = stringResource(R.string.downloads_section_active)) {
+                        val ids = tree.requests.flatMap { request -> request.active.map { it.songId } } + active.map { it.songId }
+                        val message = pluralStringResource(R.plurals.downloads_cancel_all_message, ids.size, ids.size)
+                        TextButton(onClick = {
+                            confirm =
+                                BulkConfirm(
+                                    R.string.downloads_cancel_all_title,
+                                    message,
+                                    R.string.cancel_all,
+                                    R.string.keep_downloading,
+                                ) { onCancel(ids) }
+                        }) { Text(stringResource(R.string.cancel_all)) }
+                    }
+                }
+                items(tree.requests, key = { "request:${it.list}:${it.refId}" }) { request ->
+                    RequestRow(request = request, coverArt = coverArt, onCancel = { onCancel(request.active.map { it.songId }) })
+                }
+                unfinishedItems(active)
+            }
+            if (failed.isNotEmpty()) {
+                item(key = "header:failed") {
+                    SectionHeader(title = stringResource(R.string.downloads_section_failed)) {
+                        val ids = failed.map { it.songId }
+                        val retryMessage = pluralStringResource(R.plurals.downloads_retry_all_message, ids.size, ids.size)
+                        val deleteMessage = pluralStringResource(R.plurals.downloads_delete_failed_message, ids.size, ids.size)
+                        TextButton(onClick = {
+                            confirm = BulkConfirm(R.string.downloads_retry_all_title, retryMessage, R.string.retry_all) { onRetry(ids) }
+                        }) { Text(stringResource(R.string.retry_all)) }
+                        TextButton(onClick = {
+                            confirm =
+                                BulkConfirm(R.string.downloads_delete_failed_title, deleteMessage, R.string.delete_all) {
+                                    onDelete(DownloadDeleteTarget.Songs(ids))
+                                }
+                        }) { Text(stringResource(R.string.delete_all)) }
+                    }
+                }
+                unfinishedItems(failed)
+            }
+            if (tree.songs > 0) {
+                item(key = "header:downloaded") {
+                    SectionHeader(
+                        title = stringResource(R.string.downloads_section_downloaded),
+                        subtitle = pluralStringResource(R.plurals.downloads_songs_size, tree.songs, tree.songs, size(tree.bytes)),
+                    ) {
+                        TextButton(onClick = { onDelete(DownloadDeleteTarget.All) }) { Text(stringResource(R.string.delete_all)) }
+                    }
+                }
             }
             tree.artists.forEach { artist ->
                 val artistKey = "artist:${artist.id}:${artist.name}"
@@ -177,8 +254,15 @@ fun DownloadsScreen(
                                 artist.albums.size,
                                 size(artist.bytes),
                             ),
+                        art = {
+                            CoverArt(
+                                ref = coverArt(artist.coverArt, true),
+                                name = artist.name,
+                                modifier = Modifier.size(ART_SIZE).clip(CircleShape),
+                            )
+                        },
                         expanded = artistKey in expanded,
-                        indent = 0,
+                        indent = 0.dp,
                         onToggle = { expanded = expanded.toggle(artistKey) },
                         onDelete = {
                             onDelete(
@@ -204,8 +288,15 @@ fun DownloadsScreen(
                                         album.songs.size,
                                         size(album.bytes),
                                     ),
+                                art = {
+                                    CoverArt(
+                                        ref = coverArt(album.coverArt, true),
+                                        name = album.name,
+                                        modifier = Modifier.size(ART_SIZE).clip(RoundedCornerShape(8.dp)),
+                                    )
+                                },
                                 expanded = albumKey in expanded,
-                                indent = 1,
+                                indent = NESTED_INDENT,
                                 onToggle = { expanded = expanded.toggle(albumKey) },
                                 onDelete = {
                                     onDelete(
@@ -224,7 +315,6 @@ fun DownloadsScreen(
                                     song = song,
                                     loadEncoding = loadEncoding,
                                     onDelete = { onDelete(DownloadDeleteTarget.Songs(listOf(song.songId))) },
-                                    onCancel = { onCancel(listOf(song.songId)) },
                                 )
                             }
                         }
@@ -235,22 +325,34 @@ fun DownloadsScreen(
     }
 }
 
+private val ART_SIZE = 48.dp
+private val NESTED_INDENT = 24.dp
+
+private class BulkConfirm(
+    @param:StringRes val title: Int,
+    val message: String,
+    @param:StringRes val confirmLabel: Int,
+    @param:StringRes val dismissLabel: Int = R.string.actions_cancel,
+    val onConfirm: () -> Unit,
+)
+
 @Composable
-private fun SummaryRow(
-    tree: DownloadTree,
-    onDelete: (DownloadDeleteTarget) -> Unit,
+private fun SectionHeader(
+    title: String,
+    subtitle: String? = null,
+    action: @Composable () -> Unit = {},
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = pluralStringResource(R.plurals.downloads_songs_size, tree.songs, tree.songs, size(tree.bytes)),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        TextButton(onClick = { onDelete(DownloadDeleteTarget.All) }) { Text(stringResource(R.string.delete_all)) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        action()
     }
 }
 
@@ -258,28 +360,138 @@ private fun SummaryRow(
 private fun NodeRow(
     name: String,
     subtitle: String,
+    art: @Composable () -> Unit,
     expanded: Boolean,
-    indent: Int,
+    indent: Dp,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
 ) {
     ListItem(
         headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = {
-            IconButton(onClick = onToggle) {
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = if (expanded) stringResource(R.string.collapse) else stringResource(R.string.expand),
-                )
-            }
-        },
+        leadingContent = art,
         trailingContent = {
             IconButton(onClick = onDelete) {
                 Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_all_of, name))
             }
         },
-        modifier = Modifier.clickable(onClick = onToggle).padding(start = 16.dp * indent),
+        modifier =
+            Modifier
+                .clickable(
+                    onClickLabel = if (expanded) stringResource(R.string.collapse) else stringResource(R.string.expand),
+                    onClick = onToggle,
+                ).padding(start = indent),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
+private fun RequestRow(
+    request: DownloadRequestNode,
+    coverArt: (String?, Boolean) -> CoverArtRef?,
+    onCancel: () -> Unit,
+) {
+    val current = request.current
+    ListItem(
+        headlineContent = { Text(request.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Column {
+                Text(
+                    stringResource(
+                        if (current.status ==
+                            DownloadStatus.Running
+                        ) {
+                            R.string.downloads_request_current
+                        } else {
+                            R.string.downloads_request_waiting
+                        },
+                        current.title,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    pluralStringResource(R.plurals.downloads_request_count, request.total, request.done, request.total),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LinearProgressIndicator(progress = { request.progress }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            }
+        },
+        leadingContent = {
+            CoverArt(
+                ref = coverArt(request.coverArt, true),
+                name = request.name,
+                modifier = Modifier.size(ART_SIZE).clip(if (request.list == DownloadList.Artist) CircleShape else RoundedCornerShape(8.dp)),
+            )
+        },
+        trailingContent = {
+            IconButton(onClick = onCancel) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.download_cancel_of, request.name))
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
+private fun UnfinishedRow(
+    song: DownloadedSong,
+    coverArt: (String?, Boolean) -> CoverArtRef?,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val running = song.status == DownloadStatus.Running
+    ListItem(
+        headlineContent = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Column {
+                Text(
+                    listOfNotNull(song.artistName, song.albumName).joinToString(" · "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    songSubtitle(song, null),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (song.status == DownloadStatus.Failed) MaterialTheme.colorScheme.error else Color.Unspecified,
+                )
+                if (running) {
+                    val progress = song.progress
+                    val barModifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                    if (progress == null) {
+                        LinearProgressIndicator(modifier = barModifier)
+                    } else {
+                        LinearProgressIndicator(progress = { progress }, modifier = barModifier)
+                    }
+                }
+            }
+        },
+        leadingContent = {
+            CoverArt(
+                ref = coverArt(song.albumCoverArt, true),
+                name = song.albumName ?: song.title,
+                modifier = Modifier.size(ART_SIZE).clip(RoundedCornerShape(8.dp)),
+            )
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (song.status == DownloadStatus.Failed) {
+                    IconButton(onClick = onRetry) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.retry_download))
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_of, song.title))
+                    }
+                } else {
+                    IconButton(onClick = onCancel) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.download_cancel_of, song.title))
+                    }
+                }
+            }
+        },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }
@@ -289,57 +501,27 @@ private fun SongRow(
     song: DownloadedSong,
     loadEncoding: suspend (DownloadedSong) -> AudioEncoding?,
     onDelete: () -> Unit,
-    onCancel: () -> Unit,
-    onRetry: () -> Unit = {},
 ) {
     var encoding by remember(song.songId) { mutableStateOf<AudioEncoding?>(null) }
-    LaunchedEffect(song.songId, song.status) {
-        encoding = if (song.status == DownloadStatus.Completed) loadEncoding(song) else null
-    }
-    val active = song.status == DownloadStatus.Queued || song.status == DownloadStatus.Running
-    val barModifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+    LaunchedEffect(song.songId) { encoding = loadEncoding(song) }
     ListItem(
         headlineContent = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            Column {
-                Text(songSubtitle(song, encoding), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (active) {
-                    val progress = song.progress
-                    if (progress == null) {
-                        LinearProgressIndicator(modifier = barModifier)
-                    } else {
-                        LinearProgressIndicator(progress = { progress }, modifier = barModifier)
-                    }
-                }
+        supportingContent = { Text(songSubtitle(song, encoding), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = {
+            Box(Modifier.width(ART_SIZE), contentAlignment = Alignment.Center) {
+                Text(
+                    song.track?.toString().orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         trailingContent = {
-            when {
-                active -> {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.download_cancel_of, song.title))
-                    }
-                }
-
-                song.status == DownloadStatus.Failed -> {
-                    Row {
-                        IconButton(onClick = onRetry) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.retry_download))
-                        }
-                        IconButton(onClick = onDelete) {
-                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_of, song.title))
-                        }
-                    }
-                }
-
-                else -> {
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_of, song.title))
-                    }
-                }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.download_delete_of, song.title))
             }
         },
-        modifier = Modifier.padding(start = 32.dp),
+        modifier = Modifier.padding(start = NESTED_INDENT),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }

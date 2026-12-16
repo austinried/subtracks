@@ -13,6 +13,7 @@ import com.subtracks.data.model.ArtistSearch
 import com.subtracks.data.model.ArtworkSeed
 import com.subtracks.data.model.Disc
 import com.subtracks.data.model.DownloadErrorConverter
+import com.subtracks.data.model.DownloadListConverter
 import com.subtracks.data.model.DownloadStatusConverter
 import com.subtracks.data.model.PendingAction
 import com.subtracks.data.model.PendingActionKindConverter
@@ -59,13 +60,14 @@ import com.subtracks.data.model.UpNextEntry
         PendingAction::class,
         PendingSyncOrigin::class,
     ],
-    version = 39,
+    version = 40,
     exportSchema = true,
 )
 @ColumnTypeConverters(
     QueueKindConverter::class,
     DownloadStatusConverter::class,
     DownloadErrorConverter::class,
+    DownloadListConverter::class,
     PendingActionKindConverter::class,
     ArtistRefsConverter::class,
     StringListConverter::class,

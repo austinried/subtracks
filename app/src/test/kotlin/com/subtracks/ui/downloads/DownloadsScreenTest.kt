@@ -2,9 +2,14 @@ package com.subtracks.ui.downloads
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.subtracks.data.model.DownloadError
@@ -82,6 +87,42 @@ class DownloadsScreenTest {
         assertEquals(listOf("s3"), retried)
     }
 
+    @Test
+    fun bulkActionsRunOnlyAfterConfirmation() {
+        var cancelled: List<String>? = null
+        var retried: List<String>? = null
+        var deleted: DownloadDeleteTarget? = null
+        val queued = active.copy(songId = "s4", title = "Queued", status = DownloadStatus.Queued)
+        val failedToo = failed.copy(songId = "s5", title = "Failed too")
+        render(
+            tree = DownloadTree(unfinished = listOf(active, queued, failed, failedToo)),
+            onCancel = { cancelled = it },
+            onRetry = { retried = it },
+            onDelete = { deleted = it },
+        )
+
+        composeRule.onNodeWithText("Cancel all").performClick()
+        composeRule.onNodeWithText("Keep downloading").performClick()
+        assertEquals(null, cancelled)
+
+        composeRule.onNodeWithText("Cancel all").performClick()
+        confirm("Cancel all")
+        composeRule.onNodeWithText("Retry all").performClick()
+        assertEquals(null, retried)
+        confirm("Retry all")
+        composeRule.onAllNodesWithText("Delete all")[0].performClick()
+        assertEquals(null, deleted)
+        confirm("Delete all")
+
+        assertEquals(listOf("s1", "s4"), cancelled)
+        assertEquals(listOf("s3", "s5"), retried)
+        assertEquals(DownloadDeleteTarget.Songs(listOf("s3", "s5")), deleted)
+    }
+
+    private fun confirm(label: String) {
+        composeRule.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
+    }
+
     private fun artist(
         id: String,
         name: String,
@@ -97,14 +138,16 @@ class DownloadsScreenTest {
         tree: DownloadTree,
         onCancel: (List<String>) -> Unit,
         onRetry: (List<String>) -> Unit = {},
+        onDelete: (DownloadDeleteTarget) -> Unit = {},
     ) {
         composeRule.setContent {
             SubtracksTheme {
                 DownloadsScreen(
                     tree = tree,
+                    coverArt = { _, _ -> null },
                     loadEncoding = { null },
                     onBack = {},
-                    onDelete = {},
+                    onDelete = onDelete,
                     onCancel = onCancel,
                     onRetry = onRetry,
                 )
@@ -113,7 +156,7 @@ class DownloadsScreenTest {
     }
 
     private fun expandArtistAndAlbum() {
-        composeRule.onAllNodesWithContentDescription("Expand")[0].performClick()
-        composeRule.onAllNodesWithContentDescription("Expand")[0].performClick()
+        composeRule.onNodeWithText("Artist").performClick()
+        composeRule.onNodeWithText("Album").performClick()
     }
 }

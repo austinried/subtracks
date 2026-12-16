@@ -43,6 +43,7 @@ class DownloadsViewModelTest {
                 fixture.libraryRepository,
                 downloadRepository,
                 controller,
+                fixture.sourceRepository,
                 "Unknown artist",
                 "Unknown album",
             )

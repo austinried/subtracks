@@ -50,6 +50,8 @@ data class SongDownload(
     @ColumnInfo(defaultValue = "0") val total: Long = 0,
     val error: DownloadError? = null,
     @ColumnInfo(defaultValue = "0") val downloadedAt: Long = 0,
+    val requestList: DownloadList? = null,
+    val requestRefId: String? = null,
 ) {
     val progress: Float?
         get() = fractionOf(bytes, total)
@@ -97,6 +99,13 @@ data class DownloadedSong(
     val artistSort: String = artistName.orEmpty(),
     val albumSort: String = albumName.orEmpty(),
     val songSort: String = title,
+    val track: Long? = null,
+    val albumCoverArt: String? = null,
+    val artistCoverArt: String? = null,
+    val requestList: DownloadList? = null,
+    val requestRefId: String? = null,
+    val requestName: String? = null,
+    val requestCoverArt: String? = null,
 ) {
     val progress: Float?
         get() = fractionOf(bytes, total)
@@ -129,6 +138,14 @@ class DownloadStatusConverter {
 
     @ColumnTypeConverter
     fun toDownloadStatus(value: String): DownloadStatus = DownloadStatus.entries.firstOrNull { it.name == value } ?: DownloadStatus.Failed
+}
+
+class DownloadListConverter {
+    @ColumnTypeConverter
+    fun fromDownloadList(list: DownloadList?): String? = list?.name
+
+    @ColumnTypeConverter
+    fun toDownloadList(value: String?): DownloadList? = DownloadList.entries.firstOrNull { it.name == value }
 }
 
 class DownloadErrorConverter {

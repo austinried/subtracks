@@ -133,8 +133,35 @@
 
     <string name="downloads_title">Downloads</string>
     <string name="downloads_empty">No downloads yet.</string>
+    <string name="downloads_section_active">Downloading</string>
+    <string name="downloads_section_failed">Failed</string>
+    <string name="downloads_section_downloaded">Downloaded</string>
     <string name="downloads_all">all downloads</string>
     <string name="delete_all">Delete all</string>
+    <string name="cancel_all">Cancel all</string>
+    <string name="retry_all">Retry all</string>
+    <string name="keep_downloading">Keep downloading</string>
+    <string name="downloads_request_current">Downloading %1$s</string>
+    <string name="downloads_request_waiting">Up next: %1$s</string>
+    <plurals name="downloads_request_count">
+        <item quantity="one">%1$d of %2$d song</item>
+        <item quantity="other">%1$d of %2$d songs</item>
+    </plurals>
+    <string name="downloads_cancel_all_title">Cancel downloads?</string>
+    <plurals name="downloads_cancel_all_message">
+        <item quantity="one">%d song will stop downloading.</item>
+        <item quantity="other">%d songs will stop downloading.</item>
+    </plurals>
+    <string name="downloads_retry_all_title">Retry failed downloads?</string>
+    <plurals name="downloads_retry_all_message">
+        <item quantity="one">%d song will be downloaded again.</item>
+        <item quantity="other">%d songs will be downloaded again.</item>
+    </plurals>
+    <string name="downloads_delete_failed_title">Remove failed downloads?</string>
+    <plurals name="downloads_delete_failed_message">
+        <item quantity="one">%d failed song will be removed from the list.</item>
+        <item quantity="other">%d failed songs will be removed from the list.</item>
+    </plurals>
     <string name="collapse">Collapse</string>
     <string name="expand">Expand</string>
     <string name="delete_download">Delete download</string>
