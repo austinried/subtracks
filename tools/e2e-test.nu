@@ -8,7 +8,9 @@ use ./integration/servers.nu *
 
 def devfa-host [] {
     let devfa = (sys net | where name == "devfa0" | get -o 0.ip | default [] | where protocol == "ipv4")
-    if ($devfa | is-empty) { "ai.incus.devfa" } else { $devfa.0.address }
+    if ($devfa | is-not-empty) { return $devfa.0.address }
+    if ($env.CI? | is-not-empty) { error make { msg: "no devfa0 interface; run e2e jobs on a device* runner" } }
+    "ai.incus.devfa"
 }
 
 def main [
