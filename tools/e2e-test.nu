@@ -1,26 +1,27 @@
 #!/usr/bin/env nu
 
-# Run inside the integration shell, from a host on the device farm's devfa network:
-#   nix develop .#integration --command nu tools/e2e-test.nu
+# Run inside the integration shell, from a host on the phones' network:
+#   nix develop .#integration --command nu tools/e2e-test.nu --grid <url> (--host <address> | --iface <name>)
 
 use ./integration/util.nu [port-in-use]
 use ./integration/servers.nu *
 
-def devfa-host [] {
-    let devfa = (sys net | where name == "devfa0" | get -o 0.ip | default [] | where protocol == "ipv4")
-    if ($devfa | is-not-empty) { return $devfa.0.address }
-    if ($env.CI? | is-not-empty) { error make { msg: "no devfa0 interface; run e2e jobs on a device* runner" } }
-    "ai.incus.devfa"
+def iface-address [iface: string] {
+    let ips = (sys net | where name == $iface | get -o 0.ip | default [] | where protocol == "ipv4")
+    if ($ips | is-empty) { error make { msg: $"no IPv4 address on ($iface)" } }
+    $ips.0.address
 }
 
 def main [
-    --grid: string = "http://device-farm.incus.proxy:4444"
+    --grid: string
     --host: string
+    --iface: string
     --port: int = 18000
     --device: string = ""
     --apk: string
 ] {
-    let host = ($host | default (devfa-host))
+    if $grid == null { error make { msg: "--grid is required" } }
+    let host = if $host != null { $host } else if $iface != null { iface-address $iface } else { error make { msg: "pass --host or --iface" } }
     ensure-music
     if (port-in-use $port) { error make { msg: $"port ($port) is already in use; stop the leftover server and retry" } }
 
