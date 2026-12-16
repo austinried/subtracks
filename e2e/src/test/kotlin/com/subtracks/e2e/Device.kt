@@ -12,27 +12,35 @@ import java.io.File
 import java.net.URI
 import java.time.Duration
 
-const val APP_PACKAGE = "com.subtracks.nightly"
+private const val APP_PACKAGE = "com.subtracks.nightly"
 private const val REMOTE_APK = "/data/local/tmp/subtracks-e2e.apk"
+
+private val DEFAULT_TIMEOUT = Duration.ofSeconds(20)
 
 fun e2eProperty(name: String): String? = System.getProperty(name)?.takeIf { it.isNotBlank() }
 
+/** Skips the calling test unless it was started with a device farm and an APK to install. */
+fun assumeDeviceFarm() {
+    assumeTrue(
+        "e2eGridUrl and e2eApk are not set; run tools/e2e-test.nu",
+        e2eProperty("e2eGridUrl") != null && e2eProperty("e2eApk") != null,
+    )
+}
+
 /** A fresh install of the APK under test on a device-farm phone, reached through Selenium Grid. */
 class Device : AutoCloseable {
-    val driver: AndroidDriver
+    private val driver: AndroidDriver
 
     init {
-        val grid = e2eProperty("e2eGridUrl")
-        val apk = e2eProperty("e2eApk")
-        assumeTrue("e2eGridUrl and e2eApk are not set; run tools/e2e-test.nu", grid != null && apk != null)
+        assumeDeviceFarm()
         val options =
             UiAutomator2Options()
                 .setNewCommandTimeout(Duration.ofMinutes(5))
                 .setAutoGrantPermissions(true)
         e2eProperty("e2eDevice")?.let { options.setDeviceName(it) }
-        driver = AndroidDriver(URI(grid!!).toURL(), options)
+        driver = AndroidDriver(URI(e2eProperty("e2eGridUrl")!!).toURL(), options)
         try {
-            install(File(apk!!))
+            install(File(e2eProperty("e2eApk")!!))
         } catch (e: Throwable) {
             driver.quit()
             throw e
@@ -40,29 +48,28 @@ class Device : AutoCloseable {
     }
 
     private fun install(apk: File) {
-        driver.terminateApp(APP_PACKAGE)
         driver.removeApp(APP_PACKAGE)
         driver.pushFile(REMOTE_APK, apk)
-        shell("pm", "install", "-r", "-g", REMOTE_APK)
+        shell("pm", "install", "-g", REMOTE_APK)
         shell("rm", REMOTE_APK)
         driver.activateApp(APP_PACKAGE)
     }
 
-    fun shell(
+    private fun shell(
         command: String,
         vararg args: String,
     ): Any? = driver.executeScript("mobile: shell", mapOf("command" to command, "args" to args.toList()))
 
     fun text(
         value: String,
-        timeout: Duration = Duration.ofSeconds(20),
+        timeout: Duration = DEFAULT_TIMEOUT,
     ): WebElement = waitFor(AppiumBy.xpath("//*[@text=${quote(value)}]"), timeout)
 
     fun field(label: String): WebElement = waitFor(AppiumBy.xpath("//android.widget.EditText[.//*[@text=${quote(label)}]]"))
 
     private fun waitFor(
         locator: By,
-        timeout: Duration = Duration.ofSeconds(20),
+        timeout: Duration = DEFAULT_TIMEOUT,
     ): WebElement = WebDriverWait(driver, timeout).until(ExpectedConditions.visibilityOfElementLocated(locator))
 
     override fun close() {
