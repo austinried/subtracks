@@ -9,14 +9,17 @@ import android.net.NetworkInfo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowNetworkInfo
 
@@ -49,6 +52,37 @@ class NetworkCallbackRobolectricTest {
             callback().onCapabilitiesChanged(wifi, capabilities(NetworkCapabilities.TRANSPORT_CELLULAR))
 
             assertEquals(NetworkMode.Mobile, seen.last())
+        }
+
+    @Test
+    fun aBlockedNetworkIsUnavailableUntilUnblocked() =
+        runTest(UnconfinedTestDispatcher()) {
+            val wifi = activateWifi()
+            val seen = mutableListOf<Boolean>()
+            backgroundScope.launch { networkAvailable(application).collect { seen += it } }
+
+            callback().onBlockedStatusChanged(wifi, true)
+            assertEquals(false, seen.last())
+
+            callback().onBlockedStatusChanged(wifi, false)
+            assertEquals(true, seen.last())
+        }
+
+    @Test
+    fun aMeteredNetworkNeverOpensTheGateWhileMobileDataIsOff() =
+        runTest(UnconfinedTestDispatcher()) {
+            shadowOf(manager).setActiveNetworkInfo(null)
+            val seen = mutableListOf<Boolean>()
+            backgroundScope.launch { downloadsAllowed(application, flowOf(false)).collect { seen += it } }
+            val cellular = ShadowNetwork.newInstance(2)
+            shadowOf(manager).setNetworkCapabilities(cellular, capabilities(NetworkCapabilities.TRANSPORT_CELLULAR))
+
+            shadowOf(manager).networkCallbacks.reversed().forEach {
+                it.onAvailable(cellular)
+                advanceUntilIdle()
+            }
+
+            assertEquals(listOf(false), seen)
         }
 
     private fun callback() = shadowOf(manager).networkCallbacks.single()

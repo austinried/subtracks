@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 enum class NetworkMode(
     val key: String,
@@ -28,78 +30,86 @@ internal fun networkModeFor(
         null -> last
     }
 
-fun networkMode(context: Context): Flow<NetworkMode> {
+internal data class NetworkState(
+    val mode: NetworkMode,
+    val online: Boolean,
+)
+
+/**
+ * The default network as one stream, so the mode and availability that gate downloads always change
+ * together. Android's NetworkCallback docs warn that ConnectivityManager queries made from inside a
+ * callback can return stale state (in onLost, activeNetwork may still be the lost network), so each
+ * callback reports what its own arguments say and activeNetwork is read only up front. A network the
+ * app is blocked from (API 29+ onBlockedStatusChanged) counts as no network.
+ */
+private fun networkStates(context: Context): Flow<NetworkState> {
     val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
-    return callbackFlow {
-        var last = NetworkMode.Wifi
+    val capabilities =
+        callbackFlow {
+            var current: NetworkCapabilities? = null
+            var blocked = false
 
-        fun push(capabilities: NetworkCapabilities?) {
-            val metered = capabilities?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
-            last = networkModeFor(metered, last)
-            this@callbackFlow.trySend(last)
+            fun push() = trySend(current.takeUnless { blocked })
+
+            val callback =
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        current = connectivity?.getNetworkCapabilities(network)
+                        push()
+                    }
+
+                    override fun onLost(network: Network) {
+                        current = null
+                        blocked = false
+                        push()
+                    }
+
+                    override fun onCapabilitiesChanged(
+                        network: Network,
+                        capabilities: NetworkCapabilities,
+                    ) {
+                        current = capabilities
+                        push()
+                    }
+
+                    override fun onBlockedStatusChanged(
+                        network: Network,
+                        isBlocked: Boolean,
+                    ) {
+                        blocked = isBlocked
+                        push()
+                    }
+                }
+            current = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+            push()
+            val registered = runCatching { connectivity?.registerDefaultNetworkCallback(callback) }.isSuccess
+            awaitClose { if (registered) runCatching { connectivity?.unregisterNetworkCallback(callback) } }
         }
-        val callback =
-            object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) = push(connectivity?.getNetworkCapabilities(network))
-
-                override fun onLost(network: Network) = push(null)
-
-                override fun onCapabilitiesChanged(
-                    network: Network,
-                    capabilities: NetworkCapabilities,
-                ) = push(capabilities)
-            }
-        push(connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) })
-        val registered = runCatching { connectivity?.registerDefaultNetworkCallback(callback) }.isSuccess
-        awaitClose { if (registered) runCatching { connectivity?.unregisterNetworkCallback(callback) } }
-    }.distinctUntilChanged()
+    return flow {
+        var mode = NetworkMode.Wifi
+        capabilities.collect { current ->
+            mode = networkModeFor(current?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }, mode)
+            // INTERNET, not VALIDATED: a LAN-only server is reachable without internet validation.
+            emit(NetworkState(mode, current?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true))
+        }
+    }
 }
+
+fun networkMode(context: Context): Flow<NetworkMode> = networkStates(context).map { it.mode }.distinctUntilChanged()
+
+// Conflated, not distinct: switching between two available networks must still re-notify so the
+// replay retries against the (possibly different) newly active route to the server.
+fun networkAvailable(context: Context): Flow<Boolean> = networkStates(context).map { it.online }.conflate()
 
 fun downloadsAllowed(
     context: Context,
     allowMetered: Flow<Boolean>,
-): Flow<Boolean> = downloadsAllowed(networkMode(context), networkAvailable(context), allowMetered)
+): Flow<Boolean> = downloadsAllowed(networkStates(context), allowMetered)
 
 internal fun downloadsAllowed(
-    mode: Flow<NetworkMode>,
-    available: Flow<Boolean>,
+    network: Flow<NetworkState>,
     allowMetered: Flow<Boolean>,
 ): Flow<Boolean> =
-    combine(mode, available, allowMetered) { current, online, allowed ->
-        online && (current != NetworkMode.Mobile || allowed)
+    combine(network, allowMetered) { state, allowed ->
+        state.online && (state.mode != NetworkMode.Mobile || allowed)
     }.distinctUntilChanged()
-
-fun networkAvailable(context: Context): Flow<Boolean> {
-    val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
-    // Conflated, not distinct: switching between two available networks must still re-notify so the
-    // replay retries against the (possibly different) newly active route to the server.
-    // Android's NetworkCallback docs warn that ConnectivityManager queries made from inside a callback
-    // can return stale state: in onLost, activeNetwork may still be the network that was just lost.
-    // So each callback reports what its own arguments say, and activeNetwork is read only up front.
-    return callbackFlow {
-        fun hasInternet(capabilities: NetworkCapabilities?) =
-            // INTERNET, not VALIDATED: a LAN-only server is reachable without internet validation.
-            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-
-        val callback =
-            object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    trySend(hasInternet(connectivity?.getNetworkCapabilities(network)))
-                }
-
-                override fun onLost(network: Network) {
-                    trySend(false)
-                }
-
-                override fun onCapabilitiesChanged(
-                    network: Network,
-                    capabilities: NetworkCapabilities,
-                ) {
-                    trySend(hasInternet(capabilities))
-                }
-            }
-        trySend(hasInternet(connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }))
-        val registered = runCatching { connectivity?.registerDefaultNetworkCallback(callback) }.isSuccess
-        awaitClose { if (registered) runCatching { connectivity?.unregisterNetworkCallback(callback) } }
-    }.conflate()
-}

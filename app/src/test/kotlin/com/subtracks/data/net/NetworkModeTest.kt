@@ -33,5 +33,5 @@ class NetworkModeTest {
         mode: NetworkMode,
         available: Boolean,
         allowMetered: Boolean,
-    ): Boolean = runBlocking { downloadsAllowed(flowOf(mode), flowOf(available), flowOf(allowMetered)).first() }
+    ): Boolean = runBlocking { downloadsAllowed(flowOf(NetworkState(mode, available)), flowOf(allowMetered)).first() }
 }
