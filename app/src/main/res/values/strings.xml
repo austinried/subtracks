@@ -136,7 +136,6 @@
     <string name="downloads_section_active">Downloading</string>
     <string name="downloads_section_failed">Failed</string>
     <string name="downloads_section_downloaded">Downloaded</string>
-    <string name="downloads_all">all downloaded songs</string>
     <string name="delete_all">Delete all</string>
     <string name="cancel_all">Cancel all</string>
     <string name="retry_all">Retry all</string>
@@ -161,6 +160,11 @@
     <plurals name="downloads_delete_failed_message">
         <item quantity="one">%d failed song will be removed from the list.</item>
         <item quantity="other">%d failed songs will be removed from the list.</item>
+    </plurals>
+    <string name="downloads_delete_downloaded_title">Delete downloaded songs?</string>
+    <plurals name="downloads_delete_downloaded_message">
+        <item quantity="one">%1$d downloaded song will be deleted, freeing %2$s.</item>
+        <item quantity="other">%1$d downloaded songs will be deleted, freeing %2$s.</item>
     </plurals>
     <string name="collapse">Collapse</string>
     <string name="expand">Expand</string>

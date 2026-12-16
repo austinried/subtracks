@@ -95,7 +95,6 @@
     <string name="components_clear_filters">清除筛选条件</string>
     <string name="downloads_title">下载</string>
     <string name="downloads_empty">暂无下载内容。</string>
-    <string name="downloads_all">全部已下载歌曲</string>
     <string name="delete_all">全部删除</string>
     <string name="collapse">收起</string>
     <string name="expand">展开</string>

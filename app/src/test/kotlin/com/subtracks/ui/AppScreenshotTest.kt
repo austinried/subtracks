@@ -468,6 +468,15 @@ class AppScreenshotTest {
     }
 
     @Test
+    fun downloadsDeleteDownloadedDialog() {
+        captureDownloads(
+            Fixtures.singleSongTree,
+            expand = listOf("Delete all"),
+            file = "src/test/screenshots/downloads_delete_downloaded.png",
+        )
+    }
+
+    @Test
     fun downloadsSingleSong() {
         captureDownloads(
             Fixtures.singleSongTree,

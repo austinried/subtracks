@@ -119,6 +119,24 @@ class DownloadsScreenTest {
         assertEquals(DownloadDeleteTarget.Songs(listOf("s3", "s5")), deleted)
     }
 
+    @Test
+    fun deletingEveryDownloadedSongAsksWithASentence() {
+        var deleted: DownloadDeleteTarget? = null
+        render(
+            tree = DownloadTree(artists = listOf(artist("ar1", "Artist", listOf(done, done.copy(songId = "s9"))))),
+            onCancel = {},
+            onDelete = { deleted = it },
+        )
+
+        composeRule.onNodeWithText("Delete all").performClick()
+        composeRule.onNodeWithText("Delete downloaded songs?").assertExists()
+        composeRule.onNode(hasText("2 downloaded songs will be deleted", substring = true)).assertExists()
+        assertEquals(null, deleted)
+        confirm("Delete all")
+
+        assertEquals(DownloadDeleteTarget.All, deleted)
+    }
+
     private fun confirm(label: String) {
         composeRule.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
     }

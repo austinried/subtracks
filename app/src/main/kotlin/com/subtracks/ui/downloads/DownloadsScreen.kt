@@ -98,22 +98,14 @@ fun DownloadsRoute(
         onDelete = { target ->
             when (target) {
                 is DownloadDeleteTarget.Songs -> viewModel.deleteSongs(target.songIds)
-                is DownloadDeleteTarget.All, is DownloadDeleteTarget.Node -> pending = target
+                is DownloadDeleteTarget.All -> viewModel.deleteAll()
+                is DownloadDeleteTarget.Node -> pending = target
             }
         },
         onCancel = viewModel::cancelSongs,
         onRetry = viewModel::retrySongs,
     )
     when (val dialog = pending) {
-        is DownloadDeleteTarget.All -> {
-            DeleteDownloadsDialog(
-                name = stringResource(R.string.downloads_all),
-                bytes = tree.bytes,
-                onConfirm = viewModel::deleteAll,
-                onDismiss = { pending = null },
-            )
-        }
-
         is DownloadDeleteTarget.Node -> {
             DeleteDownloadsDialog(
                 name = dialog.name,
@@ -238,7 +230,14 @@ fun DownloadsScreen(
                         title = stringResource(R.string.downloads_section_downloaded),
                         subtitle = pluralStringResource(R.plurals.downloads_songs_size, tree.songs, tree.songs, size(tree.bytes)),
                     ) {
-                        TextButton(onClick = { onDelete(DownloadDeleteTarget.All) }) { Text(stringResource(R.string.delete_all)) }
+                        val message =
+                            pluralStringResource(R.plurals.downloads_delete_downloaded_message, tree.songs, tree.songs, size(tree.bytes))
+                        TextButton(onClick = {
+                            confirm =
+                                BulkConfirm(R.string.downloads_delete_downloaded_title, message, R.string.delete_all) {
+                                    onDelete(DownloadDeleteTarget.All)
+                                }
+                        }) { Text(stringResource(R.string.delete_all)) }
                     }
                 }
             }
