@@ -23,14 +23,14 @@ Everything comes from the Nix flake devshell; do not install toolchains by hand.
 - Lint: `gradle :app:ktlintCheck :app:lintDebug`
 - Format: `gradle :app:ktlintFormat`
 - Integration tests: `nix develop .#integration --command nu tools/integration-test.nu` (starts navidrome, gonic, lms and a Nextcloud Music instance, then runs `:app:integrationTest`)
-- End-to-end tests: `nix develop .#integration --command nu tools/e2e-test.nu` (starts navidrome on a port the phones can reach, then runs `:e2e:test` against a real phone in the device farm through Selenium Grid). Only works from a host on the device farm's network, such as a CI job on the `device` runner label. Pass `--device pixel-4` or `--device pixel-4a` to pin a phone.
+- End-to-end tests: `nix develop .#integration --command nu tools/e2e-test.nu` (starts navidrome on a port the phones can reach, builds the nightly APK, then runs `:e2e:test` against a real phone in the device farm through Selenium Grid). Only works from a host on the device farm's network, such as a CI job on a `device*` runner label. Pass `--apk <path>` to test an APK that is already built, and `--device pixel-4` or `--device pixel-4a` to pin a phone.
 - Screenshots: `gradle :app:recordRoborazziDebug` renders the `*Screen` composables to `app/src/test/screenshots/` (gitignored) plus an HTML report in `app/build/reports/roborazzi/`, for local review. No golden images are committed and `verifyRoborazziDebug` is not part of CI.
 - Demo screenshots: `gradle :app:demoScreenshots` does a real sync of the public Navidrome demo (`https://demo.navidrome.org`, `demo`/`demo`) and renders the store screenshots with that library's art and names into `app/src/test/screenshots/demo/` (gitignored). Needs network; not part of CI or the integration suite.
 
 ## Testing layout
 
 - `app/src/test` - JVM unit tests (JUnit4, Robolectric, Roborazzi, MockWebServer). Run by `:app:testDebugUnitTest`.
-- `e2e/src/test` - Appium tests that drive the installed debug APK on a device-farm phone. Each test gets a fresh install (`Device`) and finds elements by their visible text. They skip unless `-Pe2eGridUrl` and `-Pe2eApk` are set, which `tools/e2e-test.nu` does. Use them for behaviour that only shows on a real device; anything Robolectric can cover belongs in `app/src/test`.
+- `e2e/src/test` - Appium tests that drive the installed nightly APK on a device-farm phone. Each test gets a fresh install (`Device`) and finds elements by their visible text. They skip unless `-Pe2eGridUrl` and `-Pe2eApk` are set, which `tools/e2e-test.nu` does. Use them for behaviour that only shows on a real device; anything Robolectric can cover belongs in `app/src/test`.
 - `app/src/integrationTest` - tests that need real servers. Compiled with the unit test sources but run by the dedicated `:app:integrationTest` task, and excluded from every `*UnitTest` task. The nushell harness starts the servers for you.
 - A test earns its place only if it fails when the behaviour it covers breaks, and passes when the behaviour works. A test that passes either way is worse than no test: it looks like coverage while hiding the gap. So when you add one, break the behaviour (or run the test against the pre-fix code), watch it fail, then restore the fix and watch it pass.
 

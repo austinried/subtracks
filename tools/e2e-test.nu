@@ -16,6 +16,7 @@ def main [
     --host: string
     --port: int = 18000
     --device: string = ""
+    --apk: string
 ] {
     let host = ($host | default (devfa-host))
     ensure-music
@@ -28,10 +29,14 @@ def main [
         $nav = (start-navidrome $work --address 0.0.0.0 --port $port)
         prepare-fixtures { base: $"http://127.0.0.1:($port)/", user: "admin", pass: "password" }
 
+        if $apk == null {
+            ^gradle ":app:assembleNightly" --no-configuration-cache --console=plain
+        }
+        let apk = ($apk | default "app/build/outputs/apk/nightly/app-nightly.apk")
+
         print "running e2e tests"
-        let apk = ("app/build/outputs/apk/debug/app-debug.apk" | path expand)
-        (^gradle :app:assembleDebug :e2e:test --no-configuration-cache --console=plain
-            $"-Pe2eGridUrl=($grid)" $"-Pe2eApk=($apk)" $"-Pe2eServerUrl=http://($host):($port)/" $"-Pe2eDevice=($device)")
+        (^gradle :e2e:test --no-configuration-cache --console=plain
+            $"-Pe2eGridUrl=($grid)" $"-Pe2eApk=($apk | path expand)" $"-Pe2eServerUrl=http://($host):($port)/" $"-Pe2eDevice=($device)")
         $env.LAST_EXIT_CODE
     } catch {|e|
         print $"error: ($e.msg)"
