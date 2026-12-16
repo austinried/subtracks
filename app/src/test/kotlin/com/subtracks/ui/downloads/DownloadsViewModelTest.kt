@@ -176,7 +176,7 @@ class DownloadsViewModelTest {
 
         viewModel.retrySongs(listOf("s1", "s2"))
 
-        await { row("s1")?.status == DownloadStatus.Queued }
+        await { row("s1")?.status == DownloadStatus.Queued && fixture.downloadEngine.requests.isNotEmpty() }
         assertEquals(DownloadStatus.Completed, row("s2")?.status)
         assertEquals(listOf("s1"), fixture.downloadEngine.requests.map { it.second.path.substringAfterLast('/') })
     }
