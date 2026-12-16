@@ -29,3 +29,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "subtracks"
 include(":app")
+include(":e2e")

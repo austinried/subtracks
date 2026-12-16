@@ -53,15 +53,15 @@ export def ensure-music [] {
     rm -rf $tmp
 }
 
-export def start-navidrome [work: string] {
+export def start-navidrome [work: string, --address: string = "127.0.0.1", --port: int = $NAV_PORT] {
     let data = ($work | path join "navidrome")
     mkdir $data
-    let daemon = (job spawn { ^navidrome --address 127.0.0.1 --port $NAV_PORT --musicfolder $LIB --datafolder $data --loglevel warn out+err> ($work | path join "navidrome.log") })
+    let daemon = (job spawn { ^navidrome --address $address --port $port --musicfolder $LIB --datafolder $data --loglevel warn out+err> ($work | path join "navidrome.log") })
     let ready = (try {
         poll "navidrome" {||
-            try { http get -m 5sec $"http://127.0.0.1:($NAV_PORT)/rest/ping.view?u=x&p=x&v=1.13.0&c=test" | ignore; true } catch { null }
+            try { http get -m 5sec $"http://127.0.0.1:($port)/rest/ping.view?u=x&p=x&v=1.13.0&c=test" | ignore; true } catch { null }
         }
-        http post -m 10sec -t application/json $"http://127.0.0.1:($NAV_PORT)/auth/createAdmin" { username: "admin", password: "password" } | ignore
+        http post -m 10sec -t application/json $"http://127.0.0.1:($port)/auth/createAdmin" { username: "admin", password: "password" } | ignore
         true
     } catch { false })
     if not $ready { do -i { job kill $daemon }; error make { msg: "navidrome did not become ready" } }
