@@ -136,7 +136,7 @@
     <string name="downloads_section_active">Downloading</string>
     <string name="downloads_section_failed">Failed</string>
     <string name="downloads_section_downloaded">Downloaded</string>
-    <string name="downloads_all">all downloads</string>
+    <string name="downloads_all">all downloaded songs</string>
     <string name="delete_all">Delete all</string>
     <string name="cancel_all">Cancel all</string>
     <string name="retry_all">Retry all</string>
