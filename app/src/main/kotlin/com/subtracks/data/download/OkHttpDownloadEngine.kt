@@ -105,9 +105,9 @@ class OkHttpDownloadEngine(
         var attempt = 0
         while (true) {
             if (transfer.cancelled.get()) return
+            val closures = networkClosures.get()
             networkAllowed.first { it }
             if (transfer.cancelled.get()) return
-            val closures = networkClosures.get()
             runCatching { wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS) }
             try {
                 perform(transfer)
