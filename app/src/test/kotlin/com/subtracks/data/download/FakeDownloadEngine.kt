@@ -1,26 +1,34 @@
 package com.subtracks.data.download
 
 import com.subtracks.data.model.DownloadError
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 class FakeDownloadEngine : DownloadEngine {
-    private val downloads = mutableMapOf<Long, EngineDownload>()
-    private var nextId = -1L
+    private val downloads = ConcurrentHashMap<Long, EngineDownload>()
+    private val nextId = AtomicLong(-1L)
 
-    val requests = mutableListOf<Pair<Long, EngineRequest>>()
-    val cancelled = mutableListOf<Long>()
-    var cancelCalls = 0
-    var enqueueDelayMs = 0L
-    var failEnqueueFor: String? = null
-    var failCancelOnEmpty = false
-    var beforeDownload: ((Long) -> Unit)? = null
+    val requests = CopyOnWriteArrayList<Pair<Long, EngineRequest>>()
+    val cancelled = CopyOnWriteArrayList<Long>()
+
+    @Volatile var cancelCalls = 0
+
+    @Volatile var enqueueDelayMs = 0L
+
+    @Volatile var failEnqueueFor: String? = null
+
+    @Volatile var failCancelOnEmpty = false
+
+    @Volatile var beforeDownload: ((Long) -> Unit)? = null
 
     override fun enqueue(request: EngineRequest): Long {
         if (enqueueDelayMs > 0) Thread.sleep(enqueueDelayMs)
         val failing = failEnqueueFor
         if (failing != null && request.path.endsWith(failing)) throw IllegalStateException("enqueue failed")
-        val id = nextId--
-        requests += id to request
+        val id = nextId.getAndDecrement()
         downloads[id] = EngineDownload(EngineStatus.Pending)
+        requests += id to request
         return id
     }
 

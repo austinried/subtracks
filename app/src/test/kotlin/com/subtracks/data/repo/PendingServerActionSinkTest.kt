@@ -124,7 +124,7 @@ class PendingServerActionSinkTest {
             offline.value = false
             offlinePreferences.value = false
 
-            awaitUntil("the queued star to replay") { delegate.calls.isNotEmpty() }
+            awaitReplayed("the queued star to replay", 1)
             assertEquals(listOf(Call.Star(StarType.Song, "s1", true)), delegate.calls)
             assertEquals(0, db.pendingActionDao().pending(sourceId).size)
         }
@@ -155,7 +155,7 @@ class PendingServerActionSinkTest {
                 delegate.scrobbleFailure = null
                 networkAvailable.value = true
 
-                awaitUntil("the queued scrobble to replay") { delegate.calls.isNotEmpty() }
+                awaitReplayed("the queued scrobble to replay", 1)
                 assertEquals(listOf(Call.Scrobble("s1", 1_000)), delegate.calls)
                 assertEquals(0, db.pendingActionDao().pending(sourceId).size)
             } finally {
@@ -186,7 +186,7 @@ class PendingServerActionSinkTest {
                 reconnectable.scrobble("s1", 1_000)
                 delegate.scrobbleFailure = null
                 network.tryEmit(true)
-                awaitUntil("the first replay") { delegate.calls.size == 1 }
+                awaitReplayed("the first replay", 1)
 
                 delegate.scrobbleFailure = IOException("down")
                 reconnectable.scrobble("s2", 2_000)
@@ -194,7 +194,7 @@ class PendingServerActionSinkTest {
                 // No false in between: an available-network switch must still re-notify.
                 network.tryEmit(true)
 
-                awaitUntil("the second replay") { delegate.calls.size == 2 }
+                awaitReplayed("the second replay", 2)
                 assertEquals(listOf(Call.Scrobble("s1", 1_000), Call.Scrobble("s2", 2_000)), delegate.calls)
             } finally {
                 cancelAndJoinBlocking(reconnectScope)
@@ -321,4 +321,11 @@ class PendingServerActionSinkTest {
             assertEquals(listOf(Call.Scrobble("s1", 1_000)), delegate.calls)
             assertEquals(0, db.pendingActionDao().pending(sourceId).size)
         }
+
+    private fun awaitReplayed(
+        message: String,
+        calls: Int,
+    ) = awaitUntil(message) {
+        delegate.calls.size == calls && runBlocking { db.pendingActionDao().pending(sourceId).isEmpty() }
+    }
 }
