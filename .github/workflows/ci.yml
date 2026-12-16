@@ -10,25 +10,27 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
 jobs:
-  ci:
+  build:
     # GitHub approves pull_request runs by the head repository, not the author, so a bot's
     # branch in this repository runs CI like a maintainer's branch would. Skip bot-authored
     # pull requests and dispatch the workflow on the branch when one needs CI.
     if: github.event_name != 'pull_request' || github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    env:
-      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/build
         with:
-          gradle-args: ":app:ktlintCheck :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleNightly :e2e:ktlintCheck :e2e:compileTestKotlin --no-configuration-cache --console=plain --no-daemon"
+          gradle-args: ":app:ktlintCheck :app:lintDebug :app:assembleDebug :app:assembleNightly :e2e:ktlintCheck :e2e:compileTestKotlin --no-configuration-cache --console=plain --no-daemon"
       - name: Collect nightly builds
         if: github.ref == 'refs/heads/main'
         run: |
@@ -52,6 +54,42 @@ jobs:
         with:
           path: SHA256SUMS
           archive: false
+
+  unit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-m2-v1-${{ hashFiles('gradle/libs.versions.toml', 'app/src/test/resources/robolectric.properties') }}
+          restore-keys: robolectric-m2-v1-
+      - uses: ./.github/actions/build
+        with:
+          gradle-args: ":app:testDebugUnitTest -Pkotlin.compiler.execution.strategy=in-process --no-configuration-cache --console=plain --no-daemon"
+
+  integration:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/nix
+        with:
+          shell: integration
+      - uses: actions/cache@v6
+        with:
+          path: ~/.gradle/caches
+          key: gradle-v2-${{ github.job }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-v2-${{ github.job }}-
+            gradle-v2-
       - uses: actions/cache@v6
         with:
           path: .integration/music

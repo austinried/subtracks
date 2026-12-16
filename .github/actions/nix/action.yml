@@ -1,6 +1,12 @@
 name: Nix
 description: Install Nix and restore the store cache
 
+inputs:
+  shell:
+    description: Devshell whose closure the Nix store snapshot holds (default or integration)
+    required: false
+    default: default
+
 runs:
   using: composite
   steps:
@@ -9,6 +15,6 @@ runs:
         extra_nix_config: experimental-features = nix-command flakes
     - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
       with:
-        primary-key: nix-v3-${{ hashFiles('flake.lock', '**/*.nix') }}
-        restore-prefixes-first-match: nix-v3-
+        primary-key: nix-v4-${{ inputs.shell }}-${{ hashFiles('flake.lock', '**/*.nix') }}
+        restore-prefixes-first-match: nix-v4-${{ inputs.shell }}-
         gc-max-store-size-linux: 10G
