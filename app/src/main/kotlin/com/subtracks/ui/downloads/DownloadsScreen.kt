@@ -231,10 +231,14 @@ fun DownloadsScreen(
                         subtitle = pluralStringResource(R.plurals.downloads_songs_size, tree.songs, tree.songs, size(tree.bytes)),
                     ) {
                         val message =
-                            pluralStringResource(R.plurals.downloads_delete_downloaded_message, tree.songs, tree.songs, size(tree.bytes))
+                            stringResource(
+                                R.string.resources_song_list_delete_all_content,
+                                pluralStringResource(R.plurals.downloads_downloaded_songs, tree.songs, tree.songs),
+                                size(tree.bytes),
+                            )
                         TextButton(onClick = {
                             confirm =
-                                BulkConfirm(R.string.downloads_delete_downloaded_title, message, R.string.delete_all) {
+                                BulkConfirm(R.string.resources_song_list_delete_all_title, message, R.string.delete_all) {
                                     onDelete(DownloadDeleteTarget.All)
                                 }
                         }) { Text(stringResource(R.string.delete_all)) }

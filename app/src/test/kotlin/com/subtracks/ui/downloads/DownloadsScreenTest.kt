@@ -120,7 +120,7 @@ class DownloadsScreenTest {
     }
 
     @Test
-    fun deletingEveryDownloadedSongAsksWithASentence() {
+    fun deletingEveryDownloadedSongNamesHowManyAndTheSpaceFreed() {
         var deleted: DownloadDeleteTarget? = null
         render(
             tree = DownloadTree(artists = listOf(artist("ar1", "Artist", listOf(done, done.copy(songId = "s9"))))),
@@ -129,8 +129,8 @@ class DownloadsScreenTest {
         )
 
         composeRule.onNodeWithText("Delete all").performClick()
-        composeRule.onNodeWithText("Delete downloaded songs?").assertExists()
-        composeRule.onNode(hasText("2 downloaded songs will be deleted", substring = true)).assertExists()
+        composeRule.onNodeWithText("Delete downloads").assertExists()
+        composeRule.onNode(hasText("2 downloaded songs\n\nDeleting will free", substring = true)).assertExists()
         assertEquals(null, deleted)
         confirm("Delete all")
 

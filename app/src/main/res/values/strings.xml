@@ -161,10 +161,9 @@
         <item quantity="one">%d failed song will be removed from the list.</item>
         <item quantity="other">%d failed songs will be removed from the list.</item>
     </plurals>
-    <string name="downloads_delete_downloaded_title">Delete downloaded songs?</string>
-    <plurals name="downloads_delete_downloaded_message">
-        <item quantity="one">%1$d downloaded song will be deleted, freeing %2$s.</item>
-        <item quantity="other">%1$d downloaded songs will be deleted, freeing %2$s.</item>
+    <plurals name="downloads_downloaded_songs">
+        <item quantity="one">%d downloaded song</item>
+        <item quantity="other">%d downloaded songs</item>
     </plurals>
     <string name="collapse">Collapse</string>
     <string name="expand">Expand</string>
