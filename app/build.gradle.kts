@@ -36,8 +36,8 @@ android {
         applicationId = "com.subtracks"
         minSdk = 24
         targetSdk = 37
-        versionCode = 16
-        versionName = "3.2.1"
+        versionCode = 17
+        versionName = "3.2.2"
         buildConfigField("String", "COMMIT_HASH", "\"$commitHash\"")
     }
 
