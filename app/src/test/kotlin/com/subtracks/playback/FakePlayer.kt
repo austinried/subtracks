@@ -128,8 +128,10 @@ class FakePlayerHandle : PlayerHandle {
 
     override fun addFirst(item: QueueItem) {
         operations += "addFirst(${item.id})"
-        items.add(0, storedItem(item))
-        index++
+        synchronized(this) {
+            items.add(0, storedItem(item))
+            index++
+        }
     }
 
     override fun addLast(item: QueueItem) {
@@ -142,15 +144,19 @@ class FakePlayerHandle : PlayerHandle {
         item: QueueItem,
     ) {
         operations += "insertAt($index, ${item.id})"
-        items.add(index, storedItem(item))
-        if (index <= this.index) this.index++
+        synchronized(this) {
+            items.add(index, storedItem(item))
+            if (index <= this.index) this.index++
+        }
     }
 
     override fun removeFirst() {
         beforeRemoveFirst?.invoke()
         operations += "removeFirst"
-        items.removeAt(0)
-        index--
+        synchronized(this) {
+            items.removeAt(0)
+            index--
+        }
     }
 
     override fun removeLast() {
@@ -160,13 +166,15 @@ class FakePlayerHandle : PlayerHandle {
 
     override fun removeAt(index: Int) {
         operations += "removeAt($index)"
-        items.removeAt(index)
-        this.index =
-            when {
-                index < this.index -> this.index - 1
-                index == this.index -> this.index.coerceAtMost(items.size - 1)
-                else -> this.index
-            }
+        synchronized(this) {
+            items.removeAt(index)
+            this.index =
+                when {
+                    index < this.index -> this.index - 1
+                    index == this.index -> this.index.coerceAtMost(items.size - 1)
+                    else -> this.index
+                }
+        }
         notifyEvents()
     }
 
@@ -175,14 +183,16 @@ class FakePlayerHandle : PlayerHandle {
         to: Int,
     ) {
         operations += "move($from, $to)"
-        items.add(to, items.removeAt(from))
-        index =
-            when {
-                index == from -> to
-                from < index && to >= index -> index - 1
-                from > index && to <= index -> index + 1
-                else -> index
-            }
+        synchronized(this) {
+            items.add(to, items.removeAt(from))
+            index =
+                when {
+                    index == from -> to
+                    from < index && to >= index -> index - 1
+                    from > index && to <= index -> index + 1
+                    else -> index
+                }
+        }
         notifyEvents()
     }
 
@@ -254,6 +264,15 @@ class FakePlayerHandle : PlayerHandle {
 
     fun advanceTo(nextIndex: Int) {
         index = nextIndex
+        listeners.forEach { it.onTransition() }
+    }
+
+    /**
+     * Moves to the next item the way a natural transition does. The step is taken under the same lock as the
+     * controller's window edits, so a concurrent window shift cannot slip between reading and writing the index.
+     */
+    fun advance() {
+        synchronized(this) { index++ }
         listeners.forEach { it.onTransition() }
     }
 

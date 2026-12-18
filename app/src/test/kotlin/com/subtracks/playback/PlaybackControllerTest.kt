@@ -344,7 +344,7 @@ class PlaybackControllerTest {
         }
 
         repeat(60) { step ->
-            handle.advanceTo(handle.currentIndex + 1)
+            handle.advance()
             await {
                 controller.state.value.item
                     ?.id == "s${step + 2}"
@@ -1379,7 +1379,7 @@ class PlaybackControllerTest {
                 ?.id == "b1"
         }
 
-        eagerHandle.advanceTo(eagerHandle.currentIndex + 1)
+        eagerHandle.advance()
         await {
             eager.state.value.item
                 ?.id == "b2"
@@ -1408,7 +1408,7 @@ class PlaybackControllerTest {
         }
 
         handle.operations.clear()
-        handle.advanceTo(handle.currentIndex + 1)
+        handle.advance()
         await {
             controller.state.value.item
                 ?.id == "s2"
@@ -4052,7 +4052,7 @@ class PlaybackControllerTest {
             releaseDispatcher.await()
         }
         assertTrue(dispatcherBlocked.await(TEST_TIMEOUT_MS, TimeUnit.MILLISECONDS))
-        handle.advanceTo(handle.currentIndex + 1)
+        handle.advance()
         val reset =
             repoScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 queues.resetChangedOrigins(setOf(QueueOrigin(QueueKind.Playlist, 1, "p1")), point)
@@ -4084,7 +4084,7 @@ class PlaybackControllerTest {
             releaseDispatcher.await()
         }
         assertTrue(dispatcherBlocked.await(TEST_TIMEOUT_MS, TimeUnit.MILLISECONDS))
-        handle.advanceTo(handle.currentIndex + 1)
+        handle.advance()
         val rebuildStarted = CountDownLatch(1)
         val releaseRebuild = CountDownLatch(1)
         handle.beforeRemoveFirst = {
