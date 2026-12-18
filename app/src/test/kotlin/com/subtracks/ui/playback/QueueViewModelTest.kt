@@ -1000,12 +1000,14 @@ class QueueViewModelTest {
         songId: String,
     ) {
         val file = File(downloadsDir, "$sourceId/$songId")
-        runBlocking {
-            downloads.reconcile()
-            db.downloadDao().upsert(SongDownload(sourceId, songId, DownloadStatus.Completed))
-            file.parentFile?.mkdirs()
-            file.writeBytes(byteArrayOf(1))
-            downloads.reconcile()
+        awaitUntil("marking $songId downloaded") {
+            runBlocking {
+                db.downloadDao().upsert(SongDownload(sourceId, songId, DownloadStatus.Completed))
+                file.parentFile?.mkdirs()
+                file.writeBytes(byteArrayOf(1))
+                downloads.reconcile()
+                db.downloadDao().find(sourceId, songId)?.status == DownloadStatus.Completed && file.exists()
+            }
         }
         await { downloads.localUri(songId) != null }
     }
