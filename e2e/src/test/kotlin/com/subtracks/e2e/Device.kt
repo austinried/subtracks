@@ -22,7 +22,7 @@ fun e2eProperty(name: String): String? = System.getProperty(name)?.takeIf { it.i
 /** Skips the calling test unless it was started with a device farm and an APK to install. */
 fun assumeDeviceFarm() {
     assumeTrue(
-        "e2eGridUrl and e2eApk are not set; run tools/e2e-test.nu",
+        "e2eGridUrl and e2eApk are not set; run tools/e2e-test.py",
         e2eProperty("e2eGridUrl") != null && e2eProperty("e2eApk") != null,
     )
 }

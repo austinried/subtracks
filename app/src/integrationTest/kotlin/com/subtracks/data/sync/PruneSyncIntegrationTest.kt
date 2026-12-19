@@ -81,7 +81,7 @@ class PruneSyncIntegrationTest {
 
     private fun requireProperty(name: String): String =
         System.getProperty(name)?.takeIf { it.isNotBlank() }
-            ?: error("$name is not set; run the integration harness (tools/integration-test.nu)")
+            ?: error("$name is not set; run the integration harness (tools/integration-test.py)")
 
     private companion object {
         const val REMOVED_ALBUM_DIR = "7GZYpfn8wypaTR00LWeNI4"

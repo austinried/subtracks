@@ -46,7 +46,7 @@
             pkgs.git
             pkgs.curl
             pkgs.unzip
-            pkgs.nushell
+            pkgs.python3
             androidSdk
             android.platform-tools
           ];
@@ -72,7 +72,6 @@
               servers.navidrome
               servers.gonic
               servers.lms
-              servers.sqlite
               servers.php83
             ];
 

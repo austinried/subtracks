@@ -94,4 +94,4 @@ jobs:
         with:
           path: .integration/music
           key: integration-music-v3
-      - run: nix develop .#integration --command nu tools/integration-test.nu
+      - run: nix develop .#integration --command python3 tools/integration-test.py
