@@ -1,4 +1,4 @@
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from .util import get_json
 
@@ -7,7 +7,7 @@ def sub_url(base, user, password, method, params):
     # Nextcloud reads repeated (array) params from the raw query string without URL-decoding, so ids
     # must keep their unreserved characters.
     query = [("u", user), ("p", password), ("v", "1.16.1"), ("c", "subtracks-test"), ("f", "json"), *params]
-    return f"{base}rest/{method}.view?" + "&".join(f"{k}={quote(str(v), safe='')}" for k, v in query)
+    return f"{base}rest/{method}.view?{urlencode(query, quote_via=quote, safe='')}"
 
 
 def sub_get(base, user, password, method, params=()):
