@@ -7,6 +7,7 @@
 import argparse
 import fcntl
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -72,4 +73,5 @@ def main():
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(line_buffering=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     sys.exit(main())

@@ -69,4 +69,7 @@ def start(label, args, log, ready):
     except Exception as e:
         stop(process)
         raise RuntimeError(f"{label} did not become ready") from e
+    except BaseException:
+        stop(process)
+        raise
     return process
