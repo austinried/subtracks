@@ -131,6 +131,80 @@ class SubsonicSourceTest {
         }
 
     @Test
+    fun songLyricsReadsGetLyricsBySongIdAndPrefersSynced() =
+        runBlocking {
+            server.enqueue(
+                MockResponse().setBody(
+                    "<subsonic-response status=\"ok\"><lyricsList>" +
+                        "<structuredLyrics lang=\"und\" synced=\"false\"><line>Plain</line></structuredLyrics>" +
+                        "<structuredLyrics lang=\"xxx\" synced=\"true\">" +
+                        "<line start=\"0\">Synced</line></structuredLyrics>" +
+                        "</lyricsList></subsonic-response>",
+                ),
+            )
+
+            val lyrics = SubsonicSource(1, client()).songLyrics("s1", "Artist", "Title")
+
+            assertEquals("Synced", lyrics!!.lines.single().text)
+            assertEquals(true, lyrics.synced)
+            val request = server.takeRequest()
+            assertEquals("/rest/getLyricsBySongId.view", request.requestUrl!!.encodedPath)
+            assertEquals("s1", request.requestUrl!!.queryParameter("id"))
+        }
+
+    @Test
+    fun songLyricsFallsBackToClassicGetLyrics() =
+        runBlocking {
+            server.enqueue(MockResponse().setBody(failed(0, "Method not found")))
+            server.enqueue(
+                MockResponse().setBody(
+                    "<subsonic-response status=\"ok\">" +
+                        "<lyrics artist=\"Artist\" title=\"Title\">Plain one\nPlain two</lyrics>" +
+                        "</subsonic-response>",
+                ),
+            )
+
+            val lyrics = SubsonicSource(1, client()).songLyrics("s1", "Artist", "Title")
+
+            assertEquals(false, lyrics!!.synced)
+            assertEquals(listOf("Plain one", "Plain two"), lyrics.lines.map { it.text })
+            val byId = server.takeRequest()
+            assertEquals("/rest/getLyricsBySongId.view", byId.requestUrl!!.encodedPath)
+            val classic = server.takeRequest()
+            assertEquals("Artist", classic.requestUrl!!.queryParameter("artist"))
+            assertEquals("Title", classic.requestUrl!!.queryParameter("title"))
+        }
+
+    @Test
+    fun songLyricsPropagateTransportFailures() =
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(500))
+
+            val failure = runCatching { SubsonicSource(1, client()).songLyrics("s1", "Artist", "Title") }
+
+            assertTrue(failure.isFailure)
+            assertEquals(-1, (failure.exceptionOrNull() as SubsonicException).code)
+        }
+
+    @Test
+    fun songLyricsAreNullWhenBothMethodsFail() =
+        runBlocking {
+            server.enqueue(MockResponse().setBody(failed(0, "Method not found")))
+            server.enqueue(MockResponse().setBody(failed(0, "Method not found")))
+
+            assertNull(SubsonicSource(1, client()).songLyrics("s1", "Artist", "Title"))
+        }
+
+    @Test
+    fun songLyricsSkipTheFallbackWithoutArtistOrTitle() =
+        runBlocking {
+            server.enqueue(MockResponse().setBody(failed(0, "Method not found")))
+
+            assertNull(SubsonicSource(1, client()).songLyrics("s1", null, ""))
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
     fun artistBiographyIsNullWhenTheServerHasNone() =
         runBlocking {
             server.enqueue(

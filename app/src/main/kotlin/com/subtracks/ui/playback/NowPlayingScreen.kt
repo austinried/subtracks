@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -77,6 +78,7 @@ import com.subtracks.R
 import com.subtracks.data.model.CoverArtRef
 import com.subtracks.data.model.QueueKind
 import com.subtracks.data.model.Song
+import com.subtracks.data.model.SongLyrics
 import com.subtracks.data.prefs.UserPreferences
 import com.subtracks.data.repo.DownloadRepository
 import com.subtracks.data.repo.LibraryRepository
@@ -107,6 +109,7 @@ import org.koin.compose.koinInject
 const val NOW_PLAYING_COVER_TAG = "now-playing-cover"
 const val NOW_PLAYING_PREVIOUS_TAG = "now-playing-previous"
 const val NOW_PLAYING_NEXT_TAG = "now-playing-next"
+const val NOW_PLAYING_LYRICS_TOGGLE_TAG = "now-playing-lyrics-toggle"
 
 private const val SWIPE_THRESHOLD_FRACTION = 0.25f
 private const val SWIPE_FLING_VELOCITY = 1000f
@@ -213,6 +216,19 @@ fun NowPlayingRoute(
                 libraryRepository.song(sourceId, songId).collect { value = it }
             }
         }
+    val songLyrics by
+        produceState<SongLyrics?>(null, sourceId, songId) {
+            if (sourceId != null && songId != null) {
+                libraryRepository.songLyrics(sourceId, songId).collect { value = it }
+            }
+        }
+    var showLyrics by remember { mutableStateOf(false) }
+    LaunchedEffect(songId) { showLyrics = false }
+    LaunchedEffect(songId, song?.id, sourceId) {
+        val current = song ?: return@LaunchedEffect
+        val activeSourceId = sourceId ?: return@LaunchedEffect
+        libraryRepository.refreshSongLyrics(activeSourceId, current.id, current.artist, current.title)
+    }
     val context = LocalPlatformContext.current
     val actions =
         ItemActions(
@@ -288,6 +304,9 @@ fun NowPlayingRoute(
         starred = song?.starred != null,
         onToggleStar = song?.let { s -> { setStar(StarType.Song, s.id, s.starred == null) } },
         onSeek = controller::seekTo,
+        lyrics = songLyrics,
+        showLyrics = showLyrics,
+        onToggleLyrics = { showLyrics = !showLyrics },
         keepScreenOn = keepScreenOn,
         modifier = modifier,
     )
@@ -328,6 +347,9 @@ fun NowPlayingScreen(
     starred: Boolean = false,
     onToggleStar: (() -> Unit)? = null,
     onSeek: (Long) -> Unit,
+    lyrics: SongLyrics? = null,
+    showLyrics: Boolean = false,
+    onToggleLyrics: () -> Unit = {},
     thumbnailRef: CoverArtRef? = null,
     previousArt: NowPlayingArt? = null,
     nextArt: NowPlayingArt? = null,
@@ -436,6 +458,26 @@ fun NowPlayingScreen(
                                     )
                                 }
                             },
+                            actions = {
+                                if (lyrics != null) {
+                                    IconButton(
+                                        onClick = onToggleLyrics,
+                                        modifier = Modifier.testTag(NOW_PLAYING_LYRICS_TOGGLE_TAG),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lyrics,
+                                            contentDescription = stringResource(R.string.controls_lyrics),
+                                            tint =
+                                                if (showLyrics) {
+                                                    MaterialTheme.colorScheme.onBackground
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            modifier = Modifier.size(30.dp),
+                                        )
+                                    }
+                                }
+                            },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                         )
                     },
@@ -456,82 +498,101 @@ fun NowPlayingScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .padding(top = 2.dp)
-                                    .onSizeChanged { coverWidthPx = it.width.toFloat() }
-                                    .draggable(
-                                        orientation = Orientation.Horizontal,
-                                        state =
-                                            rememberDraggableState { delta ->
-                                                val resisted =
-                                                    when {
-                                                        delta > 0 && !canGoPrevious -> delta * SWIPE_EDGE_RESISTANCE
-                                                        delta < 0 && !canGoNext -> delta * SWIPE_EDGE_RESISTANCE
-                                                        else -> delta
-                                                    }
-                                                swipeOffsetX = (swipeOffsetX + resisted).coerceIn(-stridePx, stridePx)
-                                            },
-                                        onDragStarted = {
-                                            dragging = true
-                                            settleJob?.cancel()
-                                        },
-                                        onDragStopped = { velocity ->
-                                            dragging = false
-                                            when (swipeAction(swipeOffsetX, velocity, coverWidthPx, canGoNext, canGoPrevious)) {
-                                                SwipeAction.CommitNext -> {
-                                                    commitSwipe(1)
-                                                }
-
-                                                SwipeAction.CommitPrevious -> {
-                                                    commitSwipe(-1)
-                                                }
-
-                                                SwipeAction.Next -> {
-                                                    frozenStrip = null
-                                                    onNext()
-                                                    animateSwipe(0f)
-                                                }
-
-                                                SwipeAction.Previous -> {
-                                                    frozenStrip = null
-                                                    onSkipPrevious()
-                                                    animateSwipe(0f)
-                                                }
-
-                                                SwipeAction.None -> {
-                                                    animateSwipe(0f)
-                                                }
-                                            }
-                                        },
-                                    ).clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        enabled = onAlbumClick != null,
-                                        onClickLabel = stringResource(R.string.open_album),
-                                    ) { onAlbumClick?.invoke() }
-                                    .testTag(NOW_PLAYING_COVER_TAG),
-                            contentAlignment = Alignment.Center,
+                                    .onSizeChanged { coverWidthPx = it.width.toFloat() },
                         ) {
-                            strip.forEachIndexed { index, slot ->
-                                if (slot != null && (index == 1 || coverWidthPx > 0f)) {
-                                    CoverArt(
-                                        ref = slot.ref,
-                                        name = slot.name,
-                                        thumbnailRef = slot.thumbnailRef,
-                                        showPlaceholder = slot.ref == null,
-                                        square = false,
-                                        elevation = 3.dp,
-                                        modifier =
-                                            Modifier
-                                                .fillMaxSize()
-                                                .graphicsLayer {
-                                                    translationX = (index - 1) * stridePx + swipeOffsetX
-                                                }.then(
-                                                    when (index) {
-                                                        0 -> Modifier.testTag(NOW_PLAYING_PREVIOUS_TAG)
-                                                        2 -> Modifier.testTag(NOW_PLAYING_NEXT_TAG)
-                                                        else -> Modifier
+                            if (showLyrics && lyrics != null) {
+                                LyricsPanel(
+                                    lyrics = lyrics,
+                                    positionMs = positionMs,
+                                    onSeek = onSeek,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .draggable(
+                                                orientation = Orientation.Horizontal,
+                                                state =
+                                                    rememberDraggableState { delta ->
+                                                        val resisted =
+                                                            when {
+                                                                delta > 0 && !canGoPrevious -> delta * SWIPE_EDGE_RESISTANCE
+                                                                delta < 0 && !canGoNext -> delta * SWIPE_EDGE_RESISTANCE
+                                                                else -> delta
+                                                            }
+                                                        swipeOffsetX = (swipeOffsetX + resisted).coerceIn(-stridePx, stridePx)
                                                     },
-                                                ),
-                                    )
+                                                onDragStarted = {
+                                                    dragging = true
+                                                    settleJob?.cancel()
+                                                },
+                                                onDragStopped = { velocity ->
+                                                    dragging = false
+                                                    when (swipeAction(swipeOffsetX, velocity, coverWidthPx, canGoNext, canGoPrevious)) {
+                                                        SwipeAction.CommitNext -> {
+                                                            commitSwipe(1)
+                                                        }
+
+                                                        SwipeAction.CommitPrevious -> {
+                                                            commitSwipe(-1)
+                                                        }
+
+                                                        SwipeAction.Next -> {
+                                                            frozenStrip = null
+                                                            onNext()
+                                                            animateSwipe(0f)
+                                                        }
+
+                                                        SwipeAction.Previous -> {
+                                                            frozenStrip = null
+                                                            onSkipPrevious()
+                                                            animateSwipe(0f)
+                                                        }
+
+                                                        SwipeAction.None -> {
+                                                            animateSwipe(0f)
+                                                        }
+                                                    }
+                                                },
+                                            ).clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                enabled = lyrics != null || onAlbumClick != null,
+                                                onClickLabel =
+                                                    stringResource(
+                                                        if (lyrics != null) R.string.controls_lyrics else R.string.open_album,
+                                                    ),
+                                            ) {
+                                                if (lyrics != null) onToggleLyrics() else onAlbumClick?.invoke()
+                                            }.testTag(NOW_PLAYING_COVER_TAG),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    strip.forEachIndexed { index, slot ->
+                                        if (slot != null && (index == 1 || coverWidthPx > 0f)) {
+                                            CoverArt(
+                                                ref = slot.ref,
+                                                name = slot.name,
+                                                thumbnailRef = slot.thumbnailRef,
+                                                showPlaceholder = slot.ref == null,
+                                                square = false,
+                                                elevation = 3.dp,
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .graphicsLayer {
+                                                            translationX = (index - 1) * stridePx + swipeOffsetX
+                                                        }.then(
+                                                            when (index) {
+                                                                0 -> Modifier.testTag(NOW_PLAYING_PREVIOUS_TAG)
+                                                                2 -> Modifier.testTag(NOW_PLAYING_NEXT_TAG)
+                                                                else -> Modifier
+                                                            },
+                                                        ),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

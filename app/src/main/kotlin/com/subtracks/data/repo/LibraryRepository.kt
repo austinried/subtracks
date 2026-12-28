@@ -17,11 +17,13 @@ import com.subtracks.data.model.Artist
 import com.subtracks.data.model.ArtistAlbums
 import com.subtracks.data.model.ArtistBio
 import com.subtracks.data.model.Disc
+import com.subtracks.data.model.LyricsCodec
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.PlaylistSongItem
 import com.subtracks.data.model.QueueKind
 import com.subtracks.data.model.QueueOrigin
 import com.subtracks.data.model.Song
+import com.subtracks.data.model.SongLyrics
 import com.subtracks.data.prefs.AlbumSort
 import com.subtracks.data.prefs.ArtistSort
 import com.subtracks.data.prefs.PlaylistSort
@@ -306,6 +308,45 @@ class LibraryRepository(
         sourceId: Long,
         songId: String,
     ): Flow<Song?> = db.libraryDao().song(sourceId, songId)
+
+    fun songLyrics(
+        sourceId: Long,
+        songId: String,
+    ): Flow<SongLyrics?> = db.libraryDao().songLyrics(sourceId, songId)
+
+    // Same contract as fetchArtistBio: cached lyrics are never re-fetched, an empty or failed
+    // fetch keeps whatever the cache holds, and only genuinely new content is written.
+    suspend fun refreshSongLyrics(
+        sourceId: Long,
+        songId: String,
+        artist: String?,
+        title: String,
+    ): Result<Unit> =
+        try {
+            if (sourceRepository.offline.value || db.libraryDao().songLyricsOnce(sourceId, songId) != null) {
+                Result.success(Unit)
+            } else {
+                val fetched = sourceRepository.songLyrics(sourceId, songId, artist, title)
+                if (fetched != null) {
+                    db.libraryDao().upsertSongLyrics(
+                        SongLyrics(
+                            sourceId = sourceId,
+                            songId = songId,
+                            synced = fetched.synced,
+                            lang = fetched.lang,
+                            offsetMs = fetched.offsetMs,
+                            text = LyricsCodec.encode(fetched),
+                        ),
+                    )
+                }
+                Result.success(Unit)
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            Log.w("lyrics", "failed to refresh lyrics for $songId", failure)
+            Result.failure(failure)
+        }
 
     fun songGenres(
         sourceId: Long,

@@ -68,6 +68,83 @@ class SubsonicXmlTest {
     }
 
     @Test
+    fun mapsStructuredLyrics() {
+        val lyrics =
+            SubsonicXml.structuredLyrics(
+                (
+                    "<subsonic-response status=\"ok\"><lyricsList>" +
+                        "<structuredLyrics lang=\"xxx\" offset=\"-100\" synced=\"true\">" +
+                        "<line start=\"0\">First</line>" +
+                        "<line start=\"2000\">Second</line>" +
+                        "</structuredLyrics>" +
+                        "<structuredLyrics lang=\"und\" synced=\"false\">" +
+                        "<line>Plain</line>" +
+                        "</structuredLyrics>" +
+                        "</lyricsList></subsonic-response>"
+                ).byteInputStream(Charsets.UTF_8),
+            )
+
+        assertEquals(2, lyrics.size)
+        assertEquals(true, lyrics[0].synced)
+        assertEquals("xxx", lyrics[0].lang)
+        assertEquals(-100L, lyrics[0].offsetMs)
+        assertEquals(listOf(0L to "First", 2000L to "Second"), lyrics[0].lines.map { it.startMs to it.text })
+        assertEquals(false, lyrics[1].synced)
+        assertEquals("und", lyrics[1].lang)
+        assertEquals(0L, lyrics[1].offsetMs)
+        assertEquals("Plain", lyrics[1].lines.single().text)
+        assertNull(lyrics[1].lines.single().startMs)
+    }
+
+    @Test
+    fun dropsStructuredLyricsWithoutLines() {
+        val lyrics =
+            SubsonicXml.structuredLyrics(
+                (
+                    "<subsonic-response status=\"ok\"><lyricsList>" +
+                        "<structuredLyrics synced=\"true\"/>" +
+                        "<structuredLyrics synced=\"false\"><line>Plain</line></structuredLyrics>" +
+                        "</lyricsList></subsonic-response>"
+                ).byteInputStream(Charsets.UTF_8),
+            )
+
+        assertEquals(1, lyrics.size)
+        assertEquals(
+            "Plain",
+            lyrics
+                .single()
+                .lines
+                .single()
+                .text,
+        )
+    }
+
+    @Test
+    fun readsClassicLyrics() {
+        val lyrics =
+            SubsonicXml.classicLyrics(
+                (
+                    "<subsonic-response status=\"ok\">" +
+                        "<lyrics artist=\"Metallica\" title=\"Blitzkrieg\">First\nSecond</lyrics>" +
+                        "</subsonic-response>"
+                ).byteInputStream(Charsets.UTF_8),
+            )
+
+        assertEquals(false, lyrics!!.synced)
+        assertEquals(listOf("First", "Second"), lyrics.lines.map { it.text })
+    }
+
+    @Test
+    fun classicLyricsWithoutTextReadAsNull() {
+        val lyrics =
+            SubsonicXml.classicLyrics(
+                "<subsonic-response status=\"ok\"><lyrics/></subsonic-response>".byteInputStream(Charsets.UTF_8),
+            )
+
+        assertNull(lyrics)
+    }
+
+    @Test
     fun mapsArtists() {
         val artists =
             parse(

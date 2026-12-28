@@ -175,6 +175,7 @@ val integrationTestClasses =
         "com.subtracks.data.source.subsonic.SubsonicAuthIntegrationTest",
         "com.subtracks.data.source.subsonic.SubsonicErrorIntegrationTest",
         "com.subtracks.data.source.subsonic.SubsonicMediaIntegrationTest",
+        "com.subtracks.data.source.subsonic.SubsonicLyricsIntegrationTest",
         "com.subtracks.data.source.subsonic.SubsonicSourceIntegrationTest",
         "com.subtracks.data.source.subsonic.SubsonicWriteIntegrationTest",
         "com.subtracks.data.sync.MultiSourceSyncIntegrationTest",

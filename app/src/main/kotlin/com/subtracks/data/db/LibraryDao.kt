@@ -25,6 +25,7 @@ import com.subtracks.data.model.PlaylistSongItem
 import com.subtracks.data.model.Song
 import com.subtracks.data.model.SongArtistRef
 import com.subtracks.data.model.SongDownload
+import com.subtracks.data.model.SongLyrics
 import com.subtracks.data.model.Source
 import kotlinx.coroutines.flow.Flow
 
@@ -876,6 +877,21 @@ interface LibraryDao {
 
     @Upsert
     suspend fun upsertArtistBio(item: ArtistBio)
+
+    @Query("SELECT * FROM song_lyrics WHERE sourceId = :sourceId AND songId = :songId")
+    fun songLyrics(
+        sourceId: Long,
+        songId: String,
+    ): Flow<SongLyrics?>
+
+    @Query("SELECT * FROM song_lyrics WHERE sourceId = :sourceId AND songId = :songId")
+    suspend fun songLyricsOnce(
+        sourceId: Long,
+        songId: String,
+    ): SongLyrics?
+
+    @Upsert
+    suspend fun upsertSongLyrics(item: SongLyrics)
 
     // A credited track artist may not have an artists row; its name lives on song_artists or the songs.
     @Query(

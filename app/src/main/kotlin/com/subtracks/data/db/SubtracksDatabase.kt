@@ -28,6 +28,7 @@ import com.subtracks.data.model.Song
 import com.subtracks.data.model.SongArtistRef
 import com.subtracks.data.model.SongDownload
 import com.subtracks.data.model.SongGenre
+import com.subtracks.data.model.SongLyrics
 import com.subtracks.data.model.SongSearch
 import com.subtracks.data.model.Source
 import com.subtracks.data.model.StringListConverter
@@ -57,10 +58,11 @@ import com.subtracks.data.model.UpNextEntry
         PlaybackCursor::class,
         ArtworkSeed::class,
         SongDownload::class,
+        SongLyrics::class,
         PendingAction::class,
         PendingSyncOrigin::class,
     ],
-    version = 40,
+    version = 41,
     exportSchema = true,
 )
 @ColumnTypeConverters(
