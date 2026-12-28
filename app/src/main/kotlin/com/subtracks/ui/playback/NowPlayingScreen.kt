@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -501,13 +502,7 @@ fun NowPlayingScreen(
                                                 }
                                             }
                                         },
-                                    ).clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        enabled = onAlbumClick != null,
-                                        onClickLabel = stringResource(R.string.open_album),
-                                    ) { onAlbumClick?.invoke() }
-                                    .testTag(NOW_PLAYING_COVER_TAG),
+                                    ).testTag(NOW_PLAYING_COVER_TAG),
                             contentAlignment = Alignment.Center,
                         ) {
                             strip.forEachIndexed { index, slot ->
@@ -535,39 +530,30 @@ fun NowPlayingScreen(
                                 }
                             }
                         }
-                        val density = LocalDensity.current
-                        val titleHeight =
-                            with(density) {
-                                MaterialTheme.typography.headlineSmall.lineHeight
-                                    .toDp()
-                            }
-                        val subtitleHeight =
-                            with(density) {
-                                MaterialTheme.typography.bodyMedium.lineHeight
-                                    .toDp()
-                            }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 12.dp)
-                                    .height(titleHeight + 6.dp + subtitleHeight),
+                                    .padding(top = 12.dp),
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.Start,
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier =
-                                    Modifier
-                                        .weight(1f)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            enabled = onArtistClick != null,
-                                            onClickLabel = stringResource(R.string.open_artist),
-                                        ) { onArtistClick?.invoke() },
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Box(Modifier.height(titleHeight), contentAlignment = Alignment.CenterStart) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                enabled = onAlbumClick != null,
+                                                onClickLabel = stringResource(R.string.open_album),
+                                            ) { onAlbumClick?.invoke() },
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
                                     Text(
                                         text = state.item?.title.orEmpty(),
                                         style = titleStyle,
@@ -575,7 +561,18 @@ fun NowPlayingScreen(
                                         modifier = Modifier.basicMarquee(),
                                     )
                                 }
-                                Box(Modifier.height(subtitleHeight), contentAlignment = Alignment.CenterStart) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                enabled = onArtistClick != null,
+                                                onClickLabel = stringResource(R.string.open_artist),
+                                            ) { onArtistClick?.invoke() },
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
                                     Text(
                                         text =
                                             state.item

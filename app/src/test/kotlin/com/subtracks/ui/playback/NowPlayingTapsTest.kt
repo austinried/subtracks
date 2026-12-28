@@ -2,6 +2,7 @@ package com.subtracks.ui.playback
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.subtracks.data.model.CoverArtRef
 import com.subtracks.playback.PlaybackState
 import com.subtracks.playback.QueueItem
@@ -28,10 +30,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = RobolectricDeviceQualifiers.PixelXL)
 class NowPlayingTapsTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -94,13 +98,25 @@ class NowPlayingTapsTest {
         )
 
     @Test
-    fun tappingTheCoverArtOpensTheAlbum() {
+    fun tappingTheCoverArtDoesNothing() {
         var opened = false
-        render(onAlbumClick = { opened = true })
+        var artistOpened = false
+        render(onAlbumClick = { opened = true }, onArtistClick = { artistOpened = true })
 
         composeRule.onNodeWithTag(NOW_PLAYING_COVER_TAG).performClick()
 
-        assertTrue("the cover art should open the album", opened)
+        assertTrue("the cover art should not open the album", !opened)
+        assertTrue("the cover art should not open the artist", !artistOpened)
+    }
+
+    @Test
+    fun tappingTheSongTitleOpensTheAlbum() {
+        var opened = false
+        render(onAlbumClick = { opened = true })
+
+        composeRule.onNodeWithText("Everything In Its Right Place").performClick()
+
+        assertTrue("the song title should open the album", opened)
     }
 
     @Test
@@ -117,11 +133,20 @@ class NowPlayingTapsTest {
     fun theArtistTargetIsAtLeastTheMinimumTouchSize() {
         render(onArtistClick = {})
 
-        // The block is the title line (32dp) plus the gap (6dp) plus the artist line
-        // (20dp); it must not absorb the slider's own top padding.
+        // Each line is its own 48dp touch target, so the title can open the album while
+        // the artist line keeps opening the artist.
         composeRule.onNodeWithText("Radiohead").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("Radiohead").assertHeightIsEqualTo(58.dp)
+        composeRule.onNodeWithText("Radiohead").assertHeightIsEqualTo(48.dp)
         composeRule.onNodeWithText("Radiohead").assertWidthIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun theTitleTargetIsAtLeastTheMinimumTouchSize() {
+        render(onAlbumClick = {})
+
+        composeRule.onNodeWithText("Everything In Its Right Place").assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithText("Everything In Its Right Place").assertHeightIsEqualTo(48.dp)
+        composeRule.onNodeWithText("Everything In Its Right Place").assertWidthIsAtLeast(48.dp)
     }
 
     @Test
@@ -146,7 +171,8 @@ class NowPlayingTapsTest {
     fun theTapTargetsStayInertWithoutADestination() {
         render()
 
-        composeRule.onNodeWithTag(NOW_PLAYING_COVER_TAG).assertIsNotEnabled()
+        composeRule.onNodeWithTag(NOW_PLAYING_COVER_TAG).assertHasNoClickAction()
+        composeRule.onNodeWithText("Everything In Its Right Place").assertIsNotEnabled()
         composeRule.onNodeWithText("Radiohead").assertIsNotEnabled()
     }
 
