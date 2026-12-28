@@ -2,6 +2,7 @@ package com.subtracks.ui.playback
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -118,8 +119,7 @@ class LyricsPanelTest {
     fun theActiveSyncedLineFollowsThePosition() {
         render(lyrics = syncedLyrics, showLyrics = true, positionMs = 2_500)
 
-        composeRule.onNodeWithTag(NOW_PLAYING_LYRICS_ACTIVE_TAG).assertIsDisplayed()
-        composeRule.onNodeWithText("Segunda", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(NOW_PLAYING_LYRICS_ACTIVE_TAG).assertTextEquals("Segunda")
     }
 
     @Test
@@ -142,5 +142,27 @@ class LyricsPanelTest {
 
         assertEquals("tapping a synced line should seek to its start", 4_000L, sought)
         assertTrue(sought in 0..state.durationMs)
+    }
+
+    @Test
+    fun tappingASyncedLineSeeksToItsOffsetStart() {
+        render(lyrics = syncedLyrics.copy(offsetMs = 1_000), showLyrics = true, positionMs = 0)
+        sought = -1L
+
+        composeRule.onNodeWithText("Segunda", substring = true).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("a positive offset brings the line sooner", 1_000L, sought)
+    }
+
+    @Test
+    fun tappingTheFirstLineNeverSeeksBeforeTheStart() {
+        render(lyrics = syncedLyrics.copy(offsetMs = 1_000), showLyrics = true, positionMs = 0)
+        sought = -1L
+
+        composeRule.onNodeWithText("Primera", substring = true).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(0L, sought)
     }
 }
