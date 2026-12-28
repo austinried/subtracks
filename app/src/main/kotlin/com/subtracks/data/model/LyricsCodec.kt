@@ -54,7 +54,8 @@ object LyricsCodec {
         offsetMs: Long,
         positionMs: Long,
     ): Int {
-        val playing = positionMs - offsetMs
+        // OpenSubsonic's offset is positive when the lyrics appear sooner.
+        val playing = positionMs + offsetMs
         if (lines.isEmpty()) return -1
         var active = -1
         lines.forEachIndexed { index, line ->

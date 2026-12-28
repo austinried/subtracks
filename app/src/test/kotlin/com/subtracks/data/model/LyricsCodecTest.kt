@@ -107,7 +107,9 @@ class LyricsCodecTest {
     fun shiftsTheActiveLineByTheOffset() {
         val lines = listOf(LyricsLine("a", 1_000), LyricsLine("b", 3_000))
 
-        assertEquals(-1, LyricsCodec.activeLine(lines, 2_000, 1_500))
-        assertEquals(0, LyricsCodec.activeLine(lines, 2_000, 3_000))
+        assertEquals(0, LyricsCodec.activeLine(lines, 2_000, 0))
+        assertEquals(1, LyricsCodec.activeLine(lines, 2_000, 1_000))
+        assertEquals(-1, LyricsCodec.activeLine(lines, -2_000, 1_500))
+        assertEquals(0, LyricsCodec.activeLine(lines, -2_000, 3_000))
     }
 }

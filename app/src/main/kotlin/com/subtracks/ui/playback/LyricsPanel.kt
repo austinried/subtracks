@@ -48,7 +48,7 @@ fun LyricsPanel(
                 .testTag(NOW_PLAYING_LYRICS_TAG),
     ) {
         itemsIndexed(decoded?.lines.orEmpty()) { index, line ->
-            val startMs = line.startMs?.let { it + (decoded?.offsetMs ?: 0) }
+            val startMs = line.startMs?.let { (it - (decoded?.offsetMs ?: 0)).coerceAtLeast(0L) }
             val isActive = index == activeIndex
             Text(
                 text = line.text,
